@@ -1,0 +1,261 @@
+using ChatPlexMod_SteamMultiplayer.Network;
+using System;
+using System.Collections;
+using System.Linq;
+using UnityEngine;
+
+namespace ChatPlexMod_SteamMultiplayer.Game
+{
+    /// <summary>
+    /// Synchronizes song launches, live scores, and gameplay completion for Steam Multiplayer.
+    /// </summary>
+    internal class GameplaySync
+    {
+        private readonly SteamLobbyManager m_LobbyManager;
+        private ScoreController m_ScoreController;
+        private RelativeScoreAndImmediateRankCounter m_RelativeScoreCounter;
+        private ComboController m_ComboController;
+        private GameEnergyCounter m_GameEnergyCounter;
+
+        private int m_CurrentScore;
+        private int m_CurrentCombo;
+        private float m_CurrentAccuracy = 100f;
+        private bool m_CurrentFailed;
+        private float m_LastSentTime;
+        private Coroutine m_HookCoroutine;
+        private bool m_WasInCoopMatch;
+
+        internal static bool IsLaunchingFromSync { get; private set; }
+
+        public bool ConsumeReturnedFromCoopMatch()
+        {
+            if (!m_WasInCoopMatch)
+                return false;
+            m_WasInCoopMatch = false;
+            return true;
+        }
+
+        internal event Action<string> OnLaunchError;
+
+        public GameplaySync(SteamLobbyManager p_LobbyManager)
+        {
+            m_LobbyManager = p_LobbyManager;
+        }
+
+        public void Initialize()
+        {
+            m_LobbyManager.OnStartSongReceived += HandleStartSong;
+            CP_SDK_BS.Game.Logic.OnLevelStarted += OnLevelStarted;
+            CP_SDK_BS.Game.Logic.OnLevelEnded += OnLevelEnded;
+        }
+
+        public void Shutdown()
+        {
+            m_LobbyManager.OnStartSongReceived -= HandleStartSong;
+            CP_SDK_BS.Game.Logic.OnLevelStarted -= OnLevelStarted;
+            CP_SDK_BS.Game.Logic.OnLevelEnded -= OnLevelEnded;
+            UnhookGameplay();
+        }
+
+        private void HandleStartSong(StartSongPacket p_Packet)
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                try
+                {
+                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(p_Packet.LevelId, out var l_Level, true))
+                    {
+                        var l_Msg = $"Missing song: {p_Packet.SongName} ({p_Packet.LevelId})";
+                        Logger.Instance?.Warning($"[GameplaySync] {l_Msg}");
+                        OnLaunchError?.Invoke(l_Msg);
+                        return;
+                    }
+
+                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(p_Packet.CharacteristicSerializedName, out var l_CharSO))
+                    {
+                        var l_Msg = $"Unknown characteristic: {p_Packet.CharacteristicSerializedName}";
+                        OnLaunchError?.Invoke(l_Msg);
+                        return;
+                    }
+
+                    var l_Difficulty = (BeatmapDifficulty)p_Packet.Difficulty;
+                    if (!CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(l_Level, l_CharSO, l_Difficulty))
+                    {
+                        var l_Msg = $"Difficulty {l_Difficulty} not found on {l_Level.songName}";
+                        OnLaunchError?.Invoke(l_Msg);
+                        return;
+                    }
+
+                    _ = CP_SDK_BS.Game.Levels.LoadBeatmapLevelDataByLevelID(p_Packet.LevelId, (l_LoadedLevel, l_LevelData) =>
+                    {
+                        CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                        {
+                            try
+                            {
+                                IsLaunchingFromSync = true;
+                                CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
+                                CP_SDK_BS.Game.Levels.StartBeatmapLevel(
+                                    level: l_LoadedLevel ?? l_Level,
+                                    characteristic: l_CharSO,
+                                    difficulty: l_Difficulty,
+                                    beatmapLevelData: l_LevelData,
+                                    gameplayModifiers: p_Packet.Modifiers?.ToGameplayModifiers()
+                                );
+                            }
+                            finally
+                            {
+                                IsLaunchingFromSync = false;
+                            }
+                        });
+                    });
+                }
+                catch (Exception l_Ex)
+                {
+                    Logger.Instance?.Error("[GameplaySync.HandleStartSong] Error:");
+                    Logger.Instance?.Error(l_Ex);
+                    OnLaunchError?.Invoke(l_Ex.Message);
+                }
+            });
+        }
+
+        private void OnLevelStarted(CP_SDK_BS.Game.LevelData p_LevelData)
+        {
+            if (!m_LobbyManager.IsInLobby)
+                return;
+
+            m_WasInCoopMatch = true;
+            m_CurrentScore = 0;
+            m_CurrentCombo = 0;
+            m_CurrentAccuracy = 100f;
+            m_CurrentFailed = false;
+            m_LastSentTime = 0f;
+
+            m_LobbyManager.SetInGame(true);
+
+            if (m_HookCoroutine != null)
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
+
+            m_HookCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_HookGameplayControllers());
+        }
+
+        private void OnLevelEnded(CP_SDK_BS.Game.LevelCompletionData p_Completion)
+        {
+            UnhookGameplay();
+
+            if (!m_LobbyManager.IsInLobby)
+                return;
+
+            m_LobbyManager.SetInGame(false);
+
+            if (p_Completion?.Results == null)
+                return;
+
+            var l_Score = p_Completion.Results.score.multiplied;
+            var l_MaxScore = Math.Max(1, p_Completion.MaxMultipliedScore);
+            var l_Acc = (float)Math.Round(100.0f * CP_SDK_BS.Game.Levels.GetAccuracy(l_MaxScore, l_Score), 2);
+            var l_Cleared = p_Completion.Results.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
+
+            m_LobbyManager.NotifySongFinished(l_Score, p_Completion.Results.maxCombo, l_Acc, l_Cleared);
+        }
+
+        private IEnumerator Coroutine_HookGameplayControllers()
+        {
+            for (int l_Try = 0; l_Try < 30; ++l_Try)
+            {
+                m_ScoreController = Resources.FindObjectsOfTypeAll<ScoreController>().FirstOrDefault();
+                m_RelativeScoreCounter = Resources.FindObjectsOfTypeAll<RelativeScoreAndImmediateRankCounter>().FirstOrDefault();
+                m_ComboController = Resources.FindObjectsOfTypeAll<ComboController>().FirstOrDefault();
+                m_GameEnergyCounter = Resources.FindObjectsOfTypeAll<GameEnergyCounter>().FirstOrDefault();
+
+                if (m_ScoreController != null && m_RelativeScoreCounter != null && m_ComboController != null)
+                    break;
+
+                yield return new WaitForSeconds(0.1f);
+            }
+
+            if (m_ScoreController != null)
+                m_ScoreController.scoreDidChangeEvent += OnScoreDidChange;
+
+            if (m_ComboController != null)
+                m_ComboController.comboDidChangeEvent += OnComboDidChange;
+
+            if (m_RelativeScoreCounter != null)
+                m_RelativeScoreCounter.relativeScoreOrImmediateRankDidChangeEvent += OnRelativeScoreChanged;
+
+            if (m_GameEnergyCounter != null)
+                m_GameEnergyCounter.gameEnergyDidReach0Event += OnGameEnergyReached0;
+        }
+
+        private void UnhookGameplay()
+        {
+            if (m_HookCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
+                m_HookCoroutine = null;
+            }
+
+            if (m_ScoreController != null)
+            {
+                m_ScoreController.scoreDidChangeEvent -= OnScoreDidChange;
+                m_ScoreController = null;
+            }
+
+            if (m_ComboController != null)
+            {
+                m_ComboController.comboDidChangeEvent -= OnComboDidChange;
+                m_ComboController = null;
+            }
+
+            if (m_RelativeScoreCounter != null)
+            {
+                m_RelativeScoreCounter.relativeScoreOrImmediateRankDidChangeEvent -= OnRelativeScoreChanged;
+                m_RelativeScoreCounter = null;
+            }
+
+            if (m_GameEnergyCounter != null)
+            {
+                m_GameEnergyCounter.gameEnergyDidReach0Event -= OnGameEnergyReached0;
+                m_GameEnergyCounter = null;
+            }
+        }
+
+        private void OnGameEnergyReached0()
+        {
+            var l_Mods = m_LobbyManager.Modifiers;
+            if (l_Mods != null && l_Mods.NoFail && !l_Mods.InstaFail && !l_Mods.BatteryLives)
+                return;
+
+            m_CurrentFailed = true;
+            m_LastSentTime = Time.realtimeSinceStartup;
+            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, true);
+        }
+
+        private void OnScoreDidChange(int p_MultipliedScore, int p_ModifiedScore)
+        {
+            m_CurrentScore = p_MultipliedScore;
+            TryBroadcastScore();
+        }
+
+        private void OnComboDidChange(int p_Combo)
+        {
+            m_CurrentCombo = p_Combo;
+            TryBroadcastScore();
+        }
+
+        private void OnRelativeScoreChanged()
+        {
+            if (m_RelativeScoreCounter != null)
+                m_CurrentAccuracy = (float)Math.Round(m_RelativeScoreCounter.relativeScore * 100f, 2);
+            TryBroadcastScore();
+        }
+
+        private void TryBroadcastScore()
+        {
+            if (Time.realtimeSinceStartup - m_LastSentTime < 0.2f)
+                return;
+
+            m_LastSentTime = Time.realtimeSinceStartup;
+            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentFailed);
+        }
+    }
+}

@@ -1,0 +1,486 @@
+﻿using HarmonyLib;
+using IPA;
+using IPA.Utilities;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using TMPro;
+using UnityEngine;
+using VRUIControls;
+
+namespace ChatPlexSDK_BS
+{
+    /// <summary>
+    /// Main plugin class
+    /// </summary>
+    [Plugin(RuntimeOptions.SingleStartInit)]
+    public class Plugin
+    {
+        internal static Hive.Versioning.Version Version     => IPA.Loader.PluginManager.GetPluginFromId("ChatPlexSDK_BS").HVersion;
+        internal static string                  HarmonyID   => "com.github.hardcpp.chatplexsdk_bs";
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        private static Harmony              m_Harmony;
+        private static BasicUIAudioManager  m_BasicUIAudioManager = null;
+        private static Material             m_UINoGlowMaterial;
+        private static TMP_FontAsset        m_UIFontAsset;
+        private static VRGraphicRaycaster   m_VRGraphicRaycasterCache;
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        private HMUI.ScreenSystem   m_HMUIScreenSystem;
+        private List<GameObject>    m_HMUIDeactivatedScreens = new List<GameObject>();
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// Called when the plugin is first loaded by IPA (either when the game starts or when the plugin is enabled if it starts disabled).
+        /// </summary>
+        /// <param name="p_Logger">Logger instance</param>
+        [Init]
+        public Plugin(IPA.Logging.Logger p_Logger)
+        {
+            CP_SDK.ChatPlexSDK.Configure(
+                new CP_SDK.Logging.IPALogger(p_Logger),
+                "BeatSaber",
+                "./",
+                CP_SDK.ERenderPipeline.BuiltIn
+            );
+            CP_SDK.ChatPlexSDK.OnAssemblyLoaded();
+
+            CP_SDK.Unity.FontManager.Setup(p_TMPFontAssetSetup: (p_Input) =>
+            {
+                var l_MainFont = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(t => t.name == "Teko-Medium SDF");
+                if (l_MainFont && p_Input)
+                {
+                    p_Input.material.shader = l_MainFont.material.shader;
+                    p_Input.material.SetColor("_FaceColor", p_Input.material.GetColor("_FaceColor"));
+                    p_Input.material.EnableKeyword("CURVED");
+                    p_Input.material.EnableKeyword("UNITY_UI_CLIP_RECT");
+                }
+
+                return p_Input;
+            });
+
+            PatchUI();
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+
+        [OnStart]
+        public void OnApplicationStart()
+        {
+            CP_SDK.ChatPlexSDK.OnUnityReady();
+
+            try
+            {
+                CP_SDK.ChatPlexSDK.Logger.Debug("Applying Harmony patches.");
+
+                /// Setup harmony
+                m_Harmony = new Harmony(HarmonyID);
+                m_Harmony.PatchAll(Assembly.GetExecutingAssembly());
+                
+                CP_SDK.ChatPlexSDK.Logger.Debug("Init helpers.");
+                CP_SDK_BS.Game.BeatMapsClient.Init();
+                CP_SDK_BS.Game.Logic.Init();
+
+                CP_SDK.ChatPlexSDK.InitModules();
+
+                /// Register mod button
+                if (CP_SDK.ChatPlexSDK.GetModules().Any(x => x.Type == CP_SDK.EIModuleBaseType.Integrated))
+                {
+                    CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.OverrideTitle("BeatSaberPlus");
+
+                    CP_SDK.ChatPlexSDK.Logger.Debug("Adding menu button.");
+
+                    CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += Logic_OnMenuSceneLoaded;
+                }
+            }
+            catch (Exception exception)
+            {
+                CP_SDK.ChatPlexSDK.Logger.Error("[ChatPlexSDK_BS][Plugin.OnEnable] Error:");
+                CP_SDK.ChatPlexSDK.Logger.Error(exception);
+            }
+        }
+
+        [OnExit]
+        public void OnApplicationQuit() 
+        {
+            try
+            {
+                CP_SDK.ChatPlexSDK.StopModules();
+                CP_SDK.ChatPlexSDK.OnUnityExit();
+                CP_SDK.ChatPlexSDK.OnAssemblyExit();
+            
+                m_Harmony.UnpatchSelf();
+            }
+            catch (Exception exception)
+            {
+                CP_SDK.ChatPlexSDK.Logger.Error("[ChatPlexSDK_BS][Plugin.OnEnable] Error:");
+                CP_SDK.ChatPlexSDK.Logger.Error(exception);
+            }
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        private Transform                              m_ModMenuRoot;
+        private CP_SDK.UI.Components.CFloatingPanel    m_ModMenuPanel;
+        private ModMenuFloatingView                    m_ModMenuView;
+        private GameObject                             m_MenuTrackerObj;
+        private MainMenuViewController                 m_MainMenuVC;
+        private bool                                   m_IsScreenPresented;
+
+        private sealed class MenuVisibilityTracker : MonoBehaviour
+        {
+            internal Action OnTick;
+            private void Update() => OnTick?.Invoke();
+        }
+
+        private sealed class ModMenuFloatingView : CP_SDK.UI.ViewController<ModMenuFloatingView>
+        {
+            private Action m_OpenModMenu;
+            private Action m_OpenSteamMP;
+
+            public void Configure(Action p_OpenModMenu, Action p_OpenSteamMP)
+            {
+                m_OpenModMenu = p_OpenModMenu;
+                m_OpenSteamMP = p_OpenSteamMP;
+            }
+
+            protected override void OnViewCreation()
+            {
+                CP_SDK.XUI.Templates.FullRectLayout(
+                    CP_SDK.XUI.Templates.TitleBar("BeatSaber+"),
+                    CP_SDK.XUI.XUIPrimaryButton.Make("Mod Menu", () => m_OpenModMenu?.Invoke()),
+                    CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke())
+                )
+                .SetSpacing(2f)
+                .SetPadding(2)
+                .SetBackground(true, null, true)
+                .BuildUI(transform);
+            }
+        }
+
+        private void RefreshVRGraphicRaycasters()
+        {
+            try
+            {
+                m_VRGraphicRaycasterCache = Resources.FindObjectsOfTypeAll<VRGraphicRaycaster>()
+                    .FirstOrDefault(y => y != null && y._physicsRaycaster != null && y.gameObject.scene.name != "DontDestroyOnLoad");
+
+                if (!m_VRGraphicRaycasterCache)
+                    return;
+
+                var l_Phys = m_VRGraphicRaycasterCache._physicsRaycaster;
+
+                if (CP_SDK.UI.ScreenSystem.Instance != null)
+                {
+                    foreach (var l_Ray in CP_SDK.UI.ScreenSystem.Instance.GetComponentsInChildren<VRGraphicRaycaster>(true))
+                        l_Ray.SetField("_physicsRaycaster", l_Phys);
+                }
+
+                if (m_ModMenuRoot != null)
+                {
+                    foreach (var l_Ray in m_ModMenuRoot.GetComponentsInChildren<VRGraphicRaycaster>(true))
+                        l_Ray.SetField("_physicsRaycaster", l_Phys);
+                }
+            }
+            catch (Exception l_Ex)
+            {
+                CP_SDK.ChatPlexSDK.Logger.Warning($"[ChatPlexSDK_BS][RefreshVRGraphicRaycasters] {l_Ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// On menu scene loaded
+        /// </summary>
+        private void Logic_OnMenuSceneLoaded()
+        {
+            m_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
+            RefreshVRGraphicRaycasters();
+
+            if (m_ModMenuPanel != null)
+            {
+                RefreshLeftModMenuVisibility();
+                return;
+            }
+
+            try
+            {
+                m_ModMenuRoot = new GameObject("BeatSaberPlus_LeftModMenu").transform;
+                GameObject.DontDestroyOnLoad(m_ModMenuRoot);
+
+                m_ModMenuPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("BSPlusLeftMenu", m_ModMenuRoot);
+                m_ModMenuPanel.SetSize(new Vector2(48f, 30f));
+                m_ModMenuPanel.SetTransformDirect(new Vector3(-2.45f, 1.42f, 1.85f), new Vector3(0f, -45f, 0f));
+                m_ModMenuPanel.SetBackground(true);
+                m_ModMenuPanel.SetRadius(140f);
+
+                m_ModMenuView = CP_SDK.UI.UISystem.CreateViewController<ModMenuFloatingView>();
+                m_ModMenuView.Configure(OnModButtonPressed, OnSteamMultiplayerPressed);
+                m_ModMenuPanel.SetViewController(m_ModMenuView);
+
+                m_MenuTrackerObj = new GameObject("BeatSaberPlus_MenuTracker");
+                GameObject.DontDestroyOnLoad(m_MenuTrackerObj);
+                var l_Tracker = m_MenuTrackerObj.AddComponent<MenuVisibilityTracker>();
+                l_Tracker.OnTick = RefreshLeftModMenuVisibility;
+
+                RefreshLeftModMenuVisibility();
+            }
+            catch (Exception l_Ex)
+            {
+                CP_SDK.ChatPlexSDK.Logger.Error("[ChatPlexSDK_BS][Plugin.Logic_OnMenuSceneLoaded] Failed to create left mod menu:");
+                CP_SDK.ChatPlexSDK.Logger.Error(l_Ex);
+            }
+        }
+
+        private void RefreshLeftModMenuVisibility()
+        {
+            if (m_ModMenuRoot == null)
+                return;
+
+            if (m_MainMenuVC == null)
+                m_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
+
+            bool l_Visible = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
+                && !m_IsScreenPresented
+                && m_MainMenuVC != null
+                && m_MainMenuVC.isActiveAndEnabled;
+
+            if (m_ModMenuRoot.gameObject.activeSelf != l_Visible)
+                m_ModMenuRoot.gameObject.SetActive(l_Visible);
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// When the mod button is pressed
+        /// </summary>
+        private void OnModButtonPressed()
+            => CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance().Present(true);
+
+        private void OnSteamMultiplayerPressed()
+        {
+            var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
+            l_FC.Present(true);
+
+            var l_Mod = CP_SDK.ChatPlexSDK.GetModules().FirstOrDefault(x => x.Name == "Steam Multiplayer");
+            if (l_Mod != null && l_Mod.IsEnabled)
+            {
+                var l_Views = l_Mod.GetSettingsViewControllers();
+                if (l_Views.Item1 != null)
+                    l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
+            }
+        }
+        /// <summary>
+        /// On text message received
+        /// </summary>
+        /// <param name="p_Service">Source service</param>
+        /// <param name="p_Message">Message</param>
+        private void Service_Discrete_OnTextMessageReceived(CP_SDK.Chat.Interfaces.IChatService p_Service, CP_SDK.Chat.Interfaces.IChatMessage p_Message)
+        {
+            if (p_Message.Message.Length > 2 && p_Message.Message[0] == '!')
+            {
+                string l_LMessage = p_Message.Message.ToLower();
+
+                if (l_LMessage.StartsWith("!bsplusversion"))
+                {
+                    p_Service.SendTextMessage(p_Message.Channel,
+                        $"! @{p_Message.Sender.DisplayName} The current BS+ version is "
+                        + $"{Version.Major}.{Version.Minor}.{Version.Patch}!"
+                        + $" The game version is "
+                        + $"{Application.version}");
+                }
+                else if (l_LMessage.StartsWith("!bsprofile"))
+                {
+                    var l_Message = $"! @{p_Message.Sender.DisplayName} You can find the streamer's ";
+
+                    if (IPA.Loader.PluginManager.GetPluginFromId("ScoreSaber") != null)
+                        l_Message += $" ScoreSaber Profile at https://scoresaber.com/u/{CP_SDK_BS.Game.UserPlatform.GetUserID() ?? "unk"} ";
+
+                    if (IPA.Loader.PluginManager.GetPluginFromId("BeatLeader") != null)
+                        l_Message += $" BeatLeader Profile at https://www.beatleader.xyz/u/{CP_SDK_BS.Game.UserPlatform.GetUserID() ?? "unk"} ";
+
+                    p_Service.SendTextMessage(p_Message.Channel, l_Message);
+                }
+                /*else if (l_LMessage.StartsWith("!score") && CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu)
+                {
+                    var l_LevelCompletionData = SDK.Game.Logic.LevelCompletionData;
+                    if (l_LevelCompletionData != null)
+                    {
+                        var l_MaxMultiplied     = l_LevelCompletionData.MaxMultipliedScore;
+                        var l_MultipliedScore   = l_LevelCompletionData.Results.multipliedScore;
+                        var l_Percentage        = SDK.Game.Levels.GetScorePercentage(l_MaxMultiplied, l_MultipliedScore);
+
+                        p_Service.SendTextMessage(
+                            p_Message.Channel,
+                            $"! Acc: {(l_Percentage * 100):F2}"
+                        );
+                    }
+                }*/
+            }
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// Patch UI system
+        /// </summary>
+        private void PatchUI()
+        {
+            CP_SDK.UI.UISystem.FloatingPanelFactory = new CP_SDK_BS.UI.DefaultFactoriesOverrides.BS_FloatingPanelFactory();
+
+            CP_SDK.UI.UISystem.UILayer = LayerMask.NameToLayer("UI");
+
+            CP_SDK.UI.UISystem.Override_UnityComponent_Image            = typeof(HMUI.ImageView);
+            CP_SDK.UI.UISystem.Override_UnityComponent_TextMeshProUGUI  = typeof(HMUI.CurvedTextMeshPro);
+
+            CP_SDK.UI.UISystem.Override_GetUIFont = () =>
+            {
+                if (!m_UIFontAsset)
+                    m_UIFontAsset = CP_SDK_BS.UI.GameFont.GetGameFont()
+                                 ?? Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(t => t.name == "Teko-Medium SDF")
+                                 ?? Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault();
+
+                return m_UIFontAsset;
+            };
+            CP_SDK.UI.UISystem.Override_GetUIFontSharedMaterial = () => CP_SDK_BS.UI.GameFont.GetGameFontSharedMaterial();
+
+            CP_SDK.UI.UISystem.Override_GetUIMaterial = () =>
+            {
+                if (m_UINoGlowMaterial == null)
+                {
+                    m_UINoGlowMaterial = Resources.FindObjectsOfTypeAll<Material>().Where(x => x.name == "UINoGlow").FirstOrDefault();
+
+                    if (m_UINoGlowMaterial != null)
+                    {
+                        m_UINoGlowMaterial = Material.Instantiate(m_UINoGlowMaterial);
+                        m_UINoGlowMaterial.name += " (CP_SDK Clone)";
+                    }
+                }
+
+                return m_UINoGlowMaterial;
+            };
+            CP_SDK.UI.UISystem.Override_OnClick = (p_MonoBehavior) =>
+            {
+                if (!m_BasicUIAudioManager || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                    m_BasicUIAudioManager = Resources.FindObjectsOfTypeAll<BasicUIAudioManager>().FirstOrDefault();
+
+                m_BasicUIAudioManager?.HandleButtonClickEvent();
+            };
+
+            CP_SDK.UI.UISystem.OnScreenCreated = (x) =>
+            {
+                if (x.GetComponent<VRGraphicRaycaster>())
+                    return;
+
+                if (!m_VRGraphicRaycasterCache)
+                    m_VRGraphicRaycasterCache = Resources.FindObjectsOfTypeAll<VRGraphicRaycaster>().FirstOrDefault(y => y._physicsRaycaster != null);
+
+                if (m_VRGraphicRaycasterCache)
+                    x.gameObject.AddComponent<VRGraphicRaycaster>().SetField("_physicsRaycaster", m_VRGraphicRaycasterCache._physicsRaycaster);
+            };
+
+            ////////////////////////////////////////////////////////////////////////////
+            ////////////////////////////////////////////////////////////////////////////
+
+            CP_SDK.UI.ScreenSystem.OnCreated += () =>
+            {
+                var l_Instance = CP_SDK.UI.ScreenSystem.Instance;
+                l_Instance.LeftScreen.SetTransformDirect(new Vector3(-2.47f, 0.00f, -1.30f), new Vector3(0.0f, -55.0f, 0.0f));
+                l_Instance.LeftScreen.SetRadius(140.0f);
+
+                l_Instance.TopScreen.SetRadius(140.0f);
+                l_Instance.MainScreen.SetRadius(140.0f);
+
+                l_Instance.RightScreen.SetTransformDirect(new Vector3(2.47f, 0.00f, -1.30f), new Vector3(0.0f, 55.0f, 0.0f));
+                l_Instance.RightScreen.SetRadius(140.0f);
+            };
+            CP_SDK.UI.ScreenSystem.OnPresent += ScreenSystem_OnPresent;
+            CP_SDK.UI.ScreenSystem.OnDismiss += ScreenSystem_OnDismiss;
+
+            ////////////////////////////////////////////////////////////////////////////
+            ////////////////////////////////////////////////////////////////////////////
+
+            /// Fix Shader on menu reload
+            CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += () =>
+            {
+                if (m_UINoGlowMaterial)
+                {
+                    var l_OriginalMaterial = Resources.FindObjectsOfTypeAll<Material>().FirstOrDefault(x => x.name == "UINoGlow");
+                    if (l_OriginalMaterial)
+                        m_UINoGlowMaterial.shader = l_OriginalMaterial.shader;
+                }
+
+                var l_CurvedFontMat = CP_SDK_BS.UI.GameFont.GetGameFontSharedMaterial();
+                if (l_CurvedFontMat)
+                {
+                    var l_OrigFontMat = Resources.FindObjectsOfTypeAll<Material>().LastOrDefault(t => t.name == "Teko-Medium SDF Curved Softer");
+                    if (l_OrigFontMat)
+                        l_CurvedFontMat.shader = l_OrigFontMat.shader;
+                    l_CurvedFontMat.EnableKeyword("CURVED");
+                    l_CurvedFontMat.EnableKeyword("UNITY_UI_CLIP_RECT");
+                }
+            };
+        }
+        /// <summary>
+        /// Screen system on present
+        /// </summary>
+        private void ScreenSystem_OnPresent()
+        {
+            void DeactivateScreenSafe(HMUI.Screen p_HMUIScreen)
+            {
+                if (!p_HMUIScreen.gameObject.activeSelf)
+                    return;
+
+                m_HMUIDeactivatedScreens.Add(p_HMUIScreen.gameObject);
+                p_HMUIScreen.gameObject.SetActive(false);
+            }
+
+            if (m_HMUIScreenSystem == null || !m_HMUIScreenSystem)
+            {
+                m_HMUIDeactivatedScreens.Clear();
+                m_HMUIScreenSystem = CP_SDK_BS.UI.HMUIUIUtils.GameHMUIScreenSystem;
+            }
+
+            if (!m_HMUIScreenSystem)
+                return;
+
+            m_IsScreenPresented = true;
+            RefreshLeftModMenuVisibility();
+
+            m_HMUIDeactivatedScreens.Clear();
+            DeactivateScreenSafe(m_HMUIScreenSystem.leftScreen);
+            DeactivateScreenSafe(m_HMUIScreenSystem.mainScreen);
+            DeactivateScreenSafe(m_HMUIScreenSystem.rightScreen);
+            DeactivateScreenSafe(m_HMUIScreenSystem.bottomScreen);
+            DeactivateScreenSafe(m_HMUIScreenSystem.topScreen);
+
+            CP_SDK.UI.ScreenSystem.Instance.transform.localScale = m_HMUIScreenSystem.transform.localScale;
+            RefreshVRGraphicRaycasters();
+        }
+        /// <summary>
+        /// Screen system on dismiss
+        /// </summary>
+        private void ScreenSystem_OnDismiss()
+        {
+            for (var l_I = 0; l_I < m_HMUIDeactivatedScreens.Count; ++l_I)
+                m_HMUIDeactivatedScreens[l_I].SetActive(true);
+
+            m_HMUIDeactivatedScreens.Clear();
+
+            m_IsScreenPresented = false;
+            RefreshLeftModMenuVisibility();
+        }
+    }
+}

@@ -1,0 +1,480 @@
+using ChatPlexMod_SteamMultiplayer.Game;
+using ChatPlexMod_SteamMultiplayer.Network;
+using HarmonyLib;
+using System.Linq;
+using System.Reflection;
+using TMPro;
+using UnityEngine;
+
+namespace ChatPlexMod_SteamMultiplayer
+{
+    /// <summary>
+    /// Steam Lobbies & P2P Multiplayer module for BeatSaberPlus.
+    /// </summary>
+    internal class SteamMultiplayer : CP_SDK.ModuleBase<SteamMultiplayer>
+    {
+        public override CP_SDK.EIModuleBaseType             Type            => CP_SDK.EIModuleBaseType.Integrated;
+        public override string                              Name            => "Steam Multiplayer";
+        public override string                              Description     => "Play Beat Saber with Steam friends via Steam Lobbies & P2P!";
+        public override bool                                UseChatFeatures => false;
+        public override bool                                IsEnabled       { get => SMConfig.Instance.Enabled; set { SMConfig.Instance.Enabled = value; SMConfig.Instance.Save(); } }
+        public override CP_SDK.EIModuleBaseActivationType   ActivationType  => CP_SDK.EIModuleBaseActivationType.OnStart;
+
+        internal SteamLobbyManager LobbyManager { get; private set; }
+        internal SteamP2PTransport Transport { get; private set; }
+        internal GameplaySync GameplaySync { get; private set; }
+        internal AvatarSyncManager AvatarSync { get; private set; }
+
+        internal static bool IsSelectingSongInSolo { get; set; }
+
+        private Harmony m_Harmony;
+        private UI.LobbyView m_LobbyView;
+        private UI.LobbyModifiersView m_ModifiersView;
+        private UI.PlayersResultsView m_PlayersResultsView;
+        private Transform m_HudRoot;
+        private CP_SDK.UI.Components.CFloatingPanel m_HudPanel;
+        private UI.ScoreboardHUDView m_HudView;
+
+        private Transform m_RankRoot;
+        private CP_SDK.UI.Components.CFloatingPanel m_RankPanel;
+        private RankHUDView m_RankView;
+
+        private Transform m_BannerRoot;
+        private CP_SDK.UI.Components.CFloatingPanel m_BannerPanel;
+        private TopBannerView m_BannerView;
+
+        private Transform m_RearSetupRoot;
+        private CP_SDK.UI.Components.CFloatingPanel m_RearSetupPanel;
+        private RearSetupView m_RearSetupView;
+
+        private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
+        {
+            private CP_SDK.XUI.XUIText m_Text;
+
+            protected override void OnViewCreation()
+            {
+                CP_SDK.XUI.Templates.FullRectLayout(
+                    CP_SDK.XUI.XUIText.Make("1/1")
+                        .SetAlign(TextAlignmentOptions.Center)
+                        .SetFontSize(9.5f)
+                        .Bind(ref m_Text)
+                )
+                .SetPadding(0)
+                .BuildUI(transform);
+            }
+
+            public void SetRank(int p_Rank, int p_Total)
+            {
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                {
+                    if (m_Text != null && m_Text.Element != null)
+                        m_Text.SetText($"<b><color=#55CCFF>{p_Rank}</color><color=#AAAAAA>/{p_Total}</color></b>");
+                });
+            }
+        }
+
+        private sealed class TopBannerView : CP_SDK.UI.ViewController<TopBannerView>
+        {
+            private CP_SDK.XUI.XUIText m_Text;
+
+            protected override void OnViewCreation()
+            {
+                CP_SDK.XUI.Templates.FullRectLayout(
+                    CP_SDK.XUI.XUIText.Make("Steam Multiplayer")
+                        .SetAlign(TextAlignmentOptions.Center)
+                        .SetFontSize(3.6f)
+                        .Bind(ref m_Text)
+                )
+                .SetPadding(2)
+                .SetBackground(true, new Color(0.12f, 0.14f, 0.22f, 0.85f), true)
+                .BuildUI(transform);
+            }
+
+            public void SetStatus(string p_Text)
+            {
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                {
+                    if (m_Text != null && m_Text.Element != null)
+                        m_Text.SetText(p_Text);
+                });
+            }
+        }
+
+        private sealed class RearSetupView : CP_SDK.UI.ViewController<RearSetupView>
+        {
+            protected override void OnViewCreation()
+            {
+                CP_SDK.XUI.Templates.FullRectLayout(
+                    CP_SDK.XUI.XUIVLayout.Make(
+                        CP_SDK.XUI.XUIText.Make("Vanilla Player Setup")
+                            .SetAlign(TextAlignmentOptions.Center)
+                            .SetFontSize(3.8f),
+                        CP_SDK.XUI.XUIPrimaryButton.Make("Open Options / Colors / Env", () => SteamMultiplayer.Instance?.OpenVanillaPlayerSetup())
+                    )
+                    .SetSpacing(2f)
+                    .SetPadding(2)
+                )
+                .SetPadding(0)
+                .BuildUI(transform);
+            }
+        }
+
+        protected override void OnEnable()
+        {
+            LobbyManager = new SteamLobbyManager();
+            Transport = new SteamP2PTransport(LobbyManager);
+            LobbyManager.Transport = Transport;
+            GameplaySync = new GameplaySync(LobbyManager);
+            AvatarSync = new AvatarSyncManager(LobbyManager);
+
+            Transport.OnPacketReceived += LobbyManager.HandlePacket;
+            LobbyManager.OnStateChanged += OnLobbyStateChanged;
+            GameplaySync.OnLaunchError += OnLaunchError;
+            CP_SDK.ChatPlexSDK.OnGenericSceneChange += OnGenericSceneChange;
+            CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += OnMenuSceneLoaded;
+
+            m_Harmony = new Harmony("com.github.beatSaberPlus.steammultiplayer");
+            m_Harmony.PatchAll(Assembly.GetExecutingAssembly());
+
+            Transport.Initialize();
+            LobbyManager.Initialize();
+            GameplaySync.Initialize();
+            AvatarSync.Initialize();
+        }
+
+        protected override void OnDisable()
+        {
+            m_Harmony?.UnpatchSelf();
+            m_Harmony = null;
+
+            CP_SDK_BS.Game.Logic.OnMenuSceneLoaded -= OnMenuSceneLoaded;
+            CP_SDK.ChatPlexSDK.OnGenericSceneChange -= OnGenericSceneChange;
+
+            if (AvatarSync != null)
+            {
+                AvatarSync.Shutdown();
+                AvatarSync = null;
+            }
+
+            if (GameplaySync != null)
+            {
+                GameplaySync.OnLaunchError -= OnLaunchError;
+                GameplaySync.Shutdown();
+                GameplaySync = null;
+            }
+
+            if (LobbyManager != null)
+            {
+                LobbyManager.OnStateChanged -= OnLobbyStateChanged;
+                LobbyManager.Shutdown();
+                LobbyManager = null;
+            }
+
+            if (Transport != null)
+            {
+                Transport.Shutdown();
+                Transport = null;
+            }
+
+            DestroyHUD();
+            DestroyBanner();
+            CP_SDK.UI.UISystem.DestroyUI(ref m_PlayersResultsView);
+            CP_SDK.UI.UISystem.DestroyUI(ref m_ModifiersView);
+            CP_SDK.UI.UISystem.DestroyUI(ref m_LobbyView);
+        }
+
+        protected override (CP_SDK.UI.IViewController, CP_SDK.UI.IViewController, CP_SDK.UI.IViewController) GetSettingsViewControllersImplementation()
+        {
+            if (m_LobbyView == null)
+                m_LobbyView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyView>();
+            if (m_ModifiersView == null)
+                m_ModifiersView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyModifiersView>();
+            if (m_PlayersResultsView == null)
+                m_PlayersResultsView = CP_SDK.UI.UISystem.CreateViewController<UI.PlayersResultsView>();
+
+            return (m_LobbyView, m_ModifiersView, m_PlayersResultsView);
+        }
+
+        private void OnMenuSceneLoaded()
+        {
+            Transport?.EnsureInitialized();
+            LobbyManager?.EnsureInitialized();
+            if (m_HudRoot == null)
+                CreateHUD();
+            if (m_BannerRoot == null)
+                CreateBanner();
+            UpdateBanner();
+            m_LobbyView?.RefreshUI();
+            m_ModifiersView?.RefreshUI();
+            m_PlayersResultsView?.RefreshUI();
+        }
+
+        private void OnLobbyStateChanged()
+        {
+            UpdateBanner();
+            m_LobbyView?.RefreshUI();
+            m_ModifiersView?.RefreshUI();
+            m_PlayersResultsView?.RefreshUI();
+            m_HudView?.RefreshScores();
+            RefreshUnderTrackRank();
+        }
+
+        private void OnLaunchError(string p_Message)
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (m_LobbyView != null && m_LobbyView)
+                    m_LobbyView.ShowMessageModal(p_Message);
+            });
+        }
+
+        private void OnGenericSceneChange(CP_SDK.EGenericScene p_Scene)
+        {
+            AvatarSync?.OnSceneChanged(p_Scene);
+            UpdateBanner();
+
+            if (p_Scene == CP_SDK.EGenericScene.Menu
+                && LobbyManager != null
+                && LobbyManager.IsInLobby
+                && GameplaySync != null
+                && GameplaySync.ConsumeReturnedFromCoopMatch())
+            {
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(PresentLobby);
+            }
+
+            if (m_HudRoot == null)
+                return;
+
+            bool l_Show = p_Scene == CP_SDK.EGenericScene.Playing
+                && SMConfig.Instance.ShowInGameHUD
+                && LobbyManager != null
+                && LobbyManager.IsInLobby;
+
+            m_HudRoot.gameObject.SetActive(l_Show);
+            if (m_RankRoot != null)
+                m_RankRoot.gameObject.SetActive(l_Show);
+            if (l_Show)
+            {
+                m_HudView?.RefreshScores();
+                RefreshUnderTrackRank();
+            }
+        }
+
+        private void RefreshUnderTrackRank()
+        {
+            if (m_RankView == null || LobbyManager == null || !LobbyManager.IsInLobby)
+                return;
+
+            var l_Members = LobbyManager.GetMembersSnapshot()
+                .OrderByDescending(x => x.LiveScore)
+                .ToList();
+            ulong l_LocalId = Steamworks.SteamAPI.IsSteamRunning() ? Steamworks.SteamUser.GetSteamID().m_SteamID : 0;
+            int l_Rank = 1;
+            if (l_LocalId != 0)
+            {
+                int l_Idx = l_Members.FindIndex(x => x.SteamId.m_SteamID == l_LocalId);
+                if (l_Idx >= 0)
+                    l_Rank = l_Idx + 1;
+            }
+            m_RankView.SetRank(l_Rank, l_Members.Count);
+        }
+
+        private void CreateHUD()
+        {
+            try
+            {
+                m_HudRoot = new GameObject("ChatPlexMod_SteamMultiplayer_HUD").transform;
+                GameObject.DontDestroyOnLoad(m_HudRoot);
+
+                m_HudPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPScoreboard", m_HudRoot);
+                m_HudPanel.SetSize(new Vector2(85f, 45f));
+                m_HudPanel.SetTransformDirect(new Vector3(-2.4f, 1.9f, 2.2f), new Vector3(0f, -35f, 0f));
+                m_HudPanel.SetBackground(true);
+                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, 0.55f));
+                m_HudPanel.SetRadius(140f);
+
+                m_HudView = CP_SDK.UI.UISystem.CreateViewController<UI.ScoreboardHUDView>();
+                m_HudPanel.SetViewController(m_HudView);
+
+                m_HudRoot.gameObject.SetActive(false);
+
+                m_RankRoot = new GameObject("ChatPlexMod_SteamMultiplayer_RankHUD").transform;
+                GameObject.DontDestroyOnLoad(m_RankRoot);
+
+                m_RankPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRankHUD", m_RankRoot);
+                m_RankPanel.SetSize(new Vector2(50f, 18f));
+                m_RankPanel.SetTransformDirect(new Vector3(0f, -0.10f, 4.2f), new Vector3(16f, 0f, 0f));
+                m_RankPanel.SetBackground(false);
+                m_RankPanel.SetRadius(140f);
+
+                m_RankView = CP_SDK.UI.UISystem.CreateViewController<RankHUDView>();
+                m_RankPanel.SetViewController(m_RankView);
+                m_RankRoot.gameObject.SetActive(false);
+            }
+            catch (System.Exception l_Ex)
+            {
+                Logger.Instance?.Error("[SteamMultiplayer.CreateHUD] Error:");
+                Logger.Instance?.Error(l_Ex);
+            }
+        }
+
+        private void DestroyHUD()
+        {
+            if (m_HudRoot == null)
+                return;
+
+            CP_SDK.UI.UISystem.DestroyUI(ref m_HudPanel, ref m_HudView);
+            GameObject.Destroy(m_HudRoot.gameObject);
+            m_HudRoot = null;
+
+            if (m_RankRoot != null)
+            {
+                CP_SDK.UI.UISystem.DestroyUI(ref m_RankPanel, ref m_RankView);
+                GameObject.Destroy(m_RankRoot.gameObject);
+                m_RankRoot = null;
+            }
+        }
+
+        internal void PresentLobby()
+        {
+            var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
+            if (l_FC == null)
+                return;
+
+            l_FC.Present(true);
+            var l_Views = GetSettingsViewControllers();
+            if (l_Views.Item1 != null)
+                l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
+            UpdateBanner();
+        }
+
+        internal void OpenVanillaPlayerSetup()
+            => OpenNativeSoloSongPicker();
+
+        internal void OpenNativeSoloSongPicker()
+        {
+            IsSelectingSongInSolo = true;
+            UpdateBanner();
+            CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
+
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                try
+                {
+                    var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                    var l_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
+                    if (l_GameMFC != null)
+                    {
+                        if (l_GameMFC._soloFreePlayFlowCoordinator != null && l_GameMFC._childFlowCoordinator != l_GameMFC._soloFreePlayFlowCoordinator)
+                        {
+                            if (l_MainMenuVC != null && l_MainMenuVC.isActiveAndEnabled)
+                                l_GameMFC.HandleMainMenuViewControllerDidFinish(l_MainMenuVC, MainMenuViewController.MenuButton.SoloFreePlay);
+                            else
+                                l_GameMFC.PresentFlowCoordinator(l_GameMFC._soloFreePlayFlowCoordinator, null, HMUI.ViewController.AnimationDirection.Horizontal, false, false);
+                        }
+                    }
+
+                    Patches.SoloPickerHelper.RestoreDetailViewActionButton();
+                }
+                catch (System.Exception l_Ex)
+                {
+                    Logger.Instance?.Error("[SteamMultiplayer.OpenNativeSoloSongPicker] Error:");
+                    Logger.Instance?.Error(l_Ex);
+                }
+            });
+        }
+
+        private void CreateBanner()
+        {
+            try
+            {
+                m_BannerRoot = new GameObject("ChatPlexMod_SteamMultiplayer_TopBanner").transform;
+                GameObject.DontDestroyOnLoad(m_BannerRoot);
+
+                m_BannerPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPTopBanner", m_BannerRoot);
+                m_BannerPanel.SetSize(new Vector2(120f, 12f));
+                m_BannerPanel.SetTransformDirect(new Vector3(0f, 2.75f, 3.2f), new Vector3(-12f, 0f, 0f));
+                m_BannerPanel.SetBackground(false);
+                m_BannerPanel.SetRadius(140f);
+
+                m_BannerView = CP_SDK.UI.UISystem.CreateViewController<TopBannerView>();
+                m_BannerPanel.SetViewController(m_BannerView);
+
+                m_BannerRoot.gameObject.SetActive(false);
+
+                m_RearSetupRoot = new GameObject("ChatPlexMod_SteamMultiplayer_RearSetup").transform;
+                GameObject.DontDestroyOnLoad(m_RearSetupRoot);
+
+                m_RearSetupPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRearSetup", m_RearSetupRoot);
+                m_RearSetupPanel.SetSize(new Vector2(56f, 22f));
+                m_RearSetupPanel.SetTransformDirect(new Vector3(0f, 1.45f, -2.25f), new Vector3(0f, 180f, 0f));
+                m_RearSetupPanel.SetBackground(true);
+                m_RearSetupPanel.SetBackgroundColor(new Color(0.05f, 0.08f, 0.14f, 0.80f));
+                m_RearSetupPanel.SetRadius(140f);
+
+                m_RearSetupView = CP_SDK.UI.UISystem.CreateViewController<RearSetupView>();
+                m_RearSetupPanel.SetViewController(m_RearSetupView);
+                m_RearSetupRoot.gameObject.SetActive(false);
+            }
+            catch (System.Exception l_Ex)
+            {
+                Logger.Instance?.Error("[SteamMultiplayer.CreateBanner] Error:");
+                Logger.Instance?.Error(l_Ex);
+            }
+        }
+
+        private void UpdateBanner()
+        {
+            if (m_BannerRoot == null)
+                return;
+
+            bool l_Show = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
+                && LobbyManager != null
+                && LobbyManager.IsInLobby;
+
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (m_BannerRoot == null)
+                    return;
+
+                m_BannerRoot.gameObject.SetActive(l_Show);
+                if (m_RearSetupRoot != null)
+                    m_RearSetupRoot.gameObject.SetActive(l_Show && !IsSelectingSongInSolo);
+
+                if (!l_Show)
+                    return;
+
+                if (LobbyManager.IsCountingDown)
+                {
+                    m_BannerView?.SetStatus($"<b><color=#FFCC33>STARTING IN {LobbyManager.CountdownSecondsLeft}...</color></b>  |  {LobbyManager.SelectedSong.SongName}");
+                    return;
+                }
+
+                var l_Members = LobbyManager.GetMembersSnapshot();
+                var l_Host = l_Members.FirstOrDefault(m => m.IsHost)?.Name ?? "Host";
+                var l_Text = LobbyManager.IsHost
+                    ? $"Now hosting {l_Host} ({l_Members.Count}p)  |  {(IsSelectingSongInSolo ? "Pick a song & press SELECT" : $"Song: {LobbyManager.SelectedSong.SongName}")}"
+                    : $"Connected to {l_Host} ({l_Members.Count}p)  |  Song: {LobbyManager.SelectedSong.SongName}";
+
+                m_BannerView?.SetStatus(l_Text);
+            });
+        }
+
+        private void DestroyBanner()
+        {
+            if (m_BannerRoot == null)
+                return;
+
+            CP_SDK.UI.UISystem.DestroyUI(ref m_BannerPanel, ref m_BannerView);
+            GameObject.Destroy(m_BannerRoot.gameObject);
+            m_BannerRoot = null;
+
+            if (m_RearSetupRoot != null)
+            {
+                CP_SDK.UI.UISystem.DestroyUI(ref m_RearSetupPanel, ref m_RearSetupView);
+                GameObject.Destroy(m_RearSetupRoot.gameObject);
+                m_RearSetupRoot = null;
+            }
+        }
+    }
+}

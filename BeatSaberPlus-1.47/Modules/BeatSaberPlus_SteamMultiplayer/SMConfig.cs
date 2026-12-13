@@ -1,0 +1,18 @@
+using Newtonsoft.Json;
+
+namespace ChatPlexMod_SteamMultiplayer
+{
+    /// <summary>
+    /// Steam Multiplayer configuration.
+    /// </summary>
+    internal class SMConfig : CP_SDK.Config.JsonConfig<SMConfig>
+    {
+        [JsonProperty] internal bool Enabled = true;
+        [JsonProperty] internal bool ShowInGameHUD = true;
+        [JsonProperty] internal bool ShowAvatars = true;
+        [JsonProperty] internal int MaxPlayers = 8;
+
+        public override string GetRelativePath()
+            => $"{CP_SDK.ChatPlexSDK.ProductName}Plus/SteamMultiplayer/Config";
+    }
+}

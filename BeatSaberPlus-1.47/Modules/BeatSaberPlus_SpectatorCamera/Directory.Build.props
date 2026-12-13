@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+
+    <PropertyGroup>
+        <PluginId>BeatSaberPlus_SpectatorCamera</PluginId>
+        <PluginName>BeatSaberPlus_SpectatorCamera</PluginName>
+        <Authors>BeatSaberPlus Community</Authors>
+        <Version>6.4.5</Version>
+        <GameVersion>1.47.0</GameVersion>
+        <Description>Desktop Spectator Camera with FOV and stabilization for Beat Saber 1.47.0</Description>
+        <ProjectHome>https://github.com/hardcpp/BeatSaberPlus</ProjectHome>
+        <DonateUrl>https://donate.chatplex.org</DonateUrl>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <DependsOn Include="BSIPA" Version="^4.3.0" />
+        <DependsOn Include="ChatPlexSDK_BS" Version="^6.4.5" />
+    </ItemGroup>
+
+    <PropertyGroup>
+        <BSMTProjectType>BSIPA</BSMTProjectType>
+        <GenerateManifest>true</GenerateManifest>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' != 'Release'">
+        <DisableZipRelease>true</DisableZipRelease>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <OutputCopy Include="$(OutputPath)\$(TargetFileName)" OutputPath="Plugins\$(TargetFileName)" />
+        <OutputCopy Include="$(OutputPath)\$(TargetName).pdb" OutputPath="Plugins\$(TargetName).pdb" />
+    </ItemGroup>
+
+</Project>
