@@ -402,33 +402,38 @@ namespace ChatPlexMod_SteamMultiplayer
         {
             IsSelectingSongInSolo = true;
             UpdateBanner();
-            CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
 
-            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(() =>
+            void OpenSoloNow()
             {
                 try
                 {
                     var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
-                    var l_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
-                    if (l_GameMFC != null)
+                    if (l_GameMFC != null
+                        && l_GameMFC._soloFreePlayFlowCoordinator != null
+                        && l_GameMFC._childFlowCoordinator != l_GameMFC._soloFreePlayFlowCoordinator)
                     {
-                        if (l_GameMFC._soloFreePlayFlowCoordinator != null && l_GameMFC._childFlowCoordinator != l_GameMFC._soloFreePlayFlowCoordinator)
-                        {
-                            if (l_MainMenuVC != null && l_MainMenuVC.isActiveAndEnabled)
-                                l_GameMFC.HandleMainMenuViewControllerDidFinish(l_MainMenuVC, MainMenuViewController.MenuButton.SoloFreePlay);
-                            else
-                                l_GameMFC.PresentFlowCoordinator(l_GameMFC._soloFreePlayFlowCoordinator, null, HMUI.ViewController.AnimationDirection.Horizontal, false, false);
-                        }
+                        l_GameMFC.PresentFlowCoordinator(
+                            l_GameMFC._soloFreePlayFlowCoordinator,
+                            null,
+                            HMUI.ViewController.AnimationDirection.Horizontal,
+                            true,
+                            false
+                        );
                     }
 
                     Patches.SoloPickerHelper.RestoreDetailViewActionButton();
+                    EnsureInputModuleEnabled();
                 }
                 catch (System.Exception l_Ex)
                 {
                     Logger.Instance?.Error("[SteamMultiplayer.OpenNativeSoloSongPicker] Error:");
                     Logger.Instance?.Error(l_Ex);
                 }
-            }));
+            }
+
+            var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
+            l_FC?.Dismiss();
+            OpenSoloNow();
         }
 
         private void CreateBanner()

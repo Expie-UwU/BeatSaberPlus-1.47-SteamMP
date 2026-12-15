@@ -172,6 +172,53 @@ namespace CP_SDK_BS.UI
             /// Back to game main menu
             HMUIUIUtils.MainFlowCoordinator.DismissFlowCoordinator(this);
         }
+        /// <summary>
+        /// Present this ViewFlowCoordinator immediately without transition animation
+        /// </summary>
+        public void PresentImmediate(bool p_IgnoreBackuping = true)
+        {
+            if (IsFlowCoordinatorInHierarchy(this))
+                return;
+
+            m_BackupFlowCoordinator = null;
+            HMUI.FlowCoordinator l_BackupFlowCoordinator = p_IgnoreBackuping ? null : Resources.FindObjectsOfTypeAll<HMUI.FlowCoordinator>()
+                .Where(x => x.isActivated && x != this && IsFlowCoordinatorInHierarchy(x)).LastOrDefault();
+
+            try
+            {
+                if (l_BackupFlowCoordinator != null && l_BackupFlowCoordinator)
+                {
+                    l_BackupFlowCoordinator.PresentFlowCoordinator(this, null, HMUI.ViewController.AnimationDirection.Horizontal, true, false);
+                    m_BackupFlowCoordinator = l_BackupFlowCoordinator;
+                }
+                else
+                {
+                    HMUIUIUtils.MainFlowCoordinator.PresentFlowCoordinator(this as HMUI.FlowCoordinator, null, HMUI.ViewController.AnimationDirection.Horizontal, true, false);
+                }
+            }
+            catch { }
+        }
+        /// <summary>
+        /// Dismiss this ViewFlowCoordinator immediately without transition animation
+        /// </summary>
+        public void DismissImmediate(System.Action p_Callback = null)
+        {
+            m_SwitchQueue.Clear();
+            m_IsDequeueEngaged = false;
+
+            SetLeftScreenViewController(null, HMUI.ViewController.AnimationType.None);
+            SetRightScreenViewController(null, HMUI.ViewController.AnimationType.None);
+
+            if (m_BackupFlowCoordinator != null)
+            {
+                var l_Backup = m_BackupFlowCoordinator;
+                m_BackupFlowCoordinator = null;
+                l_Backup.DismissFlowCoordinator(this, HMUI.ViewController.AnimationDirection.Horizontal, p_Callback, true);
+                return;
+            }
+
+            HMUIUIUtils.MainFlowCoordinator.DismissFlowCoordinator(this, HMUI.ViewController.AnimationDirection.Horizontal, p_Callback, true);
+        }
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////

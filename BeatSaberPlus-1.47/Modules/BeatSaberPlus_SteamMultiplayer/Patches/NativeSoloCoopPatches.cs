@@ -99,10 +99,6 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(StandardLevelDetailView), nameof(StandardLevelDetailView.RefreshContent))]
     internal static class PStandardLevelDetailView_RefreshContent
     {
-        private static string s_LastLevelId;
-        private static string s_LastChar;
-        private static int s_LastDiff = -1;
-
         private static void Postfix(StandardLevelDetailView __instance)
         {
             if (__instance == null)
@@ -118,27 +114,6 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
 
             if (__instance._practiceButton != null)
                 __instance._practiceButton.gameObject.SetActive(!SteamMultiplayer.IsSelectingSongInSolo);
-
-            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
-            if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost)
-                return;
-
-            var l_Level = __instance._beatmapLevel;
-            if (l_Level == null)
-                return;
-
-            var l_Key = __instance.beatmapKey;
-            var l_Char = l_Key.characteristic.SerializedName();
-            int l_Diff = (int)l_Key.difficulty;
-
-            if (s_LastLevelId == l_Level.levelID && s_LastChar == l_Char && s_LastDiff == l_Diff)
-                return;
-
-            s_LastLevelId = l_Level.levelID;
-            s_LastChar = l_Char;
-            s_LastDiff = l_Diff;
-
-            l_Lobby.SetSelectedSong(l_Level.levelID, l_Level.songName, l_Char, l_Diff);
         }
     }
 
