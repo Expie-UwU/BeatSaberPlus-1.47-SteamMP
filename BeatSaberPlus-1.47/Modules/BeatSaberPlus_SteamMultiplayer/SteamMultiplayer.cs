@@ -42,10 +42,6 @@ namespace ChatPlexMod_SteamMultiplayer
         private Transform m_BannerRoot;
         private CP_SDK.UI.Components.CFloatingPanel m_BannerPanel;
         private TopBannerView m_BannerView;
-
-        private Transform m_RearSetupRoot;
-        private CP_SDK.UI.Components.CFloatingPanel m_RearSetupPanel;
-        private RearSetupView m_RearSetupView;
         private float m_LastMenuScoreRefreshTime;
 
         private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
@@ -57,7 +53,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 CP_SDK.XUI.Templates.FullRectLayout(
                     CP_SDK.XUI.XUIText.Make("1/1")
                         .SetAlign(TextAlignmentOptions.Center)
-                        .SetFontSize(9.5f)
+                        .SetFontSize(8.5f)
                         .Bind(ref m_Text)
                 )
                 .SetPadding(0)
@@ -109,25 +105,6 @@ namespace ChatPlexMod_SteamMultiplayer
                     if (m_Text != null && m_Text.Element != null)
                         m_Text.SetText(p_Text);
                 });
-            }
-        }
-
-        private sealed class RearSetupView : CP_SDK.UI.ViewController<RearSetupView>
-        {
-            protected override void OnViewCreation()
-            {
-                CP_SDK.XUI.Templates.FullRectLayout(
-                    CP_SDK.XUI.XUIVLayout.Make(
-                        CP_SDK.XUI.XUIText.Make("Vanilla Player Setup")
-                            .SetAlign(TextAlignmentOptions.Center)
-                            .SetFontSize(3.8f),
-                        CP_SDK.XUI.XUIPrimaryButton.Make("Open Options / Colors / Env", () => SteamMultiplayer.Instance?.OpenVanillaPlayerSetup())
-                    )
-                    .SetSpacing(2f)
-                    .SetPadding(2)
-                )
-                .SetPadding(0)
-                .BuildUI(transform);
             }
         }
 
@@ -326,10 +303,10 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameObject.DontDestroyOnLoad(m_HudRoot);
 
                 m_HudPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPScoreboard", m_HudRoot);
-                m_HudPanel.SetSize(new Vector2(85f, 45f));
-                m_HudPanel.SetTransformDirect(new Vector3(-2.4f, 1.9f, 2.2f), new Vector3(0f, -35f, 0f));
+                m_HudPanel.SetSize(new Vector2(85f, 42f));
+                m_HudPanel.SetTransformDirect(new Vector3(-2.35f, 2.25f, 3.4f), new Vector3(-8f, -30f, 0f));
                 m_HudPanel.SetBackground(true);
-                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, 0.55f));
+                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, 0.42f));
                 m_HudPanel.SetRadius(140f);
 
                 m_HudView = CP_SDK.UI.UISystem.CreateViewController<UI.ScoreboardHUDView>();
@@ -341,8 +318,8 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameObject.DontDestroyOnLoad(m_RankRoot);
 
                 m_RankPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRankHUD", m_RankRoot);
-                m_RankPanel.SetSize(new Vector2(68f, 18f));
-                m_RankPanel.SetTransformDirect(new Vector3(0f, -0.10f, 4.2f), new Vector3(16f, 0f, 0f));
+                m_RankPanel.SetSize(new Vector2(68f, 16f));
+                m_RankPanel.SetTransformDirect(new Vector3(0f, 2.85f, 4.8f), new Vector3(-16f, 0f, 0f));
                 m_RankPanel.SetBackground(false);
                 m_RankPanel.SetRadius(140f);
 
@@ -410,9 +387,6 @@ namespace ChatPlexMod_SteamMultiplayer
             }));
         }
 
-        internal void OpenVanillaPlayerSetup()
-            => OpenNativeSoloSongPicker();
-
         internal void OpenNativeSoloSongPicker()
         {
             IsSelectingSongInSolo = true;
@@ -463,20 +437,6 @@ namespace ChatPlexMod_SteamMultiplayer
                 m_BannerPanel.SetViewController(m_BannerView);
 
                 m_BannerRoot.gameObject.SetActive(false);
-
-                m_RearSetupRoot = new GameObject("ChatPlexMod_SteamMultiplayer_RearSetup").transform;
-                GameObject.DontDestroyOnLoad(m_RearSetupRoot);
-
-                m_RearSetupPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRearSetup", m_RearSetupRoot);
-                m_RearSetupPanel.SetSize(new Vector2(56f, 22f));
-                m_RearSetupPanel.SetTransformDirect(new Vector3(0f, 1.45f, -2.25f), new Vector3(0f, 180f, 0f));
-                m_RearSetupPanel.SetBackground(true);
-                m_RearSetupPanel.SetBackgroundColor(new Color(0.05f, 0.08f, 0.14f, 0.80f));
-                m_RearSetupPanel.SetRadius(140f);
-
-                m_RearSetupView = CP_SDK.UI.UISystem.CreateViewController<RearSetupView>();
-                m_RearSetupPanel.SetViewController(m_RearSetupView);
-                m_RearSetupRoot.gameObject.SetActive(false);
             }
             catch (System.Exception l_Ex)
             {
@@ -500,8 +460,6 @@ namespace ChatPlexMod_SteamMultiplayer
                     return;
 
                 m_BannerRoot.gameObject.SetActive(l_Show);
-                if (m_RearSetupRoot != null)
-                    m_RearSetupRoot.gameObject.SetActive(l_Show && !IsSelectingSongInSolo);
 
                 if (!l_Show)
                     return;
@@ -530,13 +488,6 @@ namespace ChatPlexMod_SteamMultiplayer
             CP_SDK.UI.UISystem.DestroyUI(ref m_BannerPanel, ref m_BannerView);
             GameObject.Destroy(m_BannerRoot.gameObject);
             m_BannerRoot = null;
-
-            if (m_RearSetupRoot != null)
-            {
-                CP_SDK.UI.UISystem.DestroyUI(ref m_RearSetupPanel, ref m_RearSetupView);
-                GameObject.Destroy(m_RearSetupRoot.gameObject);
-                m_RearSetupRoot = null;
-            }
         }
     }
 }

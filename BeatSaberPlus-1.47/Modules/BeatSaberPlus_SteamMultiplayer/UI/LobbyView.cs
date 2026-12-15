@@ -85,7 +85,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 XUIHLayout.Make(
                     XUISecondaryButton.Make("Toggle Ready", OnToggleReadyClicked).Bind(ref m_ReadyBtn),
-                    XUISecondaryButton.Make("Player Setup", OnVanillaSetupClicked),
                     XUIPrimaryButton.Make("Start Match", OnStartMatchClicked).Bind(ref m_StartBtn)
                 ).SetPadding(0).SetSpacing(2f),
 
@@ -387,11 +386,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private void OnPickInSoloClicked()
         {
             SteamMultiplayer.Instance?.OpenNativeSoloSongPicker();
-        }
-
-        private void OnVanillaSetupClicked()
-        {
-            SteamMultiplayer.Instance?.OpenVanillaPlayerSetup();
         }
 
         private static string GetDiffColor(int p_Diff)
