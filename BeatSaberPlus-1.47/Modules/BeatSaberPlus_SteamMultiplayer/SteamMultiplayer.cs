@@ -374,17 +374,40 @@ namespace ChatPlexMod_SteamMultiplayer
             }
         }
 
+        private static void EnsureInputModuleEnabled()
+        {
+            var l_Input = Resources.FindObjectsOfTypeAll<UnityEngine.EventSystems.BaseInputModule>()
+                .FirstOrDefault(m => m != null && m.gameObject.activeInHierarchy);
+            if (l_Input != null && !l_Input.enabled)
+                l_Input.enabled = true;
+        }
+
+        private static System.Collections.IEnumerator Coroutine_RunAfterMainFlowTransition(System.Action p_Action)
+        {
+            var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+            float l_Deadline = Time.realtimeSinceStartup + 2.0f;
+            while (l_GameMFC != null && l_GameMFC.isInTransition && Time.realtimeSinceStartup < l_Deadline)
+                yield return null;
+
+            EnsureInputModuleEnabled();
+            p_Action?.Invoke();
+            EnsureInputModuleEnabled();
+        }
+
         internal void PresentLobby()
         {
-            var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
-            if (l_FC == null)
-                return;
+            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(() =>
+            {
+                var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
+                if (l_FC == null)
+                    return;
 
-            l_FC.Present(true);
-            var l_Views = GetSettingsViewControllers();
-            if (l_Views.Item1 != null)
-                l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
-            UpdateBanner();
+                l_FC.Present(true);
+                var l_Views = GetSettingsViewControllers();
+                if (l_Views.Item1 != null)
+                    l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
+                UpdateBanner();
+            }));
         }
 
         internal void OpenVanillaPlayerSetup()
@@ -396,7 +419,7 @@ namespace ChatPlexMod_SteamMultiplayer
             UpdateBanner();
             CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(() =>
             {
                 try
                 {
@@ -420,7 +443,7 @@ namespace ChatPlexMod_SteamMultiplayer
                     Logger.Instance?.Error("[SteamMultiplayer.OpenNativeSoloSongPicker] Error:");
                     Logger.Instance?.Error(l_Ex);
                 }
-            });
+            }));
         }
 
         private void CreateBanner()
