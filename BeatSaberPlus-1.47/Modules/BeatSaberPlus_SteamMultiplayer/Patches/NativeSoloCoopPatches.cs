@@ -145,15 +145,22 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(MainFlowCoordinator), nameof(MainFlowCoordinator.HandleSoloFreePlayFlowCoordinatorDidFinish))]
     internal static class PMainFlowCoordinator_SoloDidFinish
     {
-        private static void Postfix()
+        private static bool Prefix(MainFlowCoordinator __instance, LevelSelectionFlowCoordinator flowCoordinator)
         {
             if (!SteamMultiplayer.IsSelectingSongInSolo)
-                return;
+                return true;
 
             SteamMultiplayer.IsSelectingSongInSolo = false;
             SoloPickerHelper.StopSongPreview();
             SoloPickerHelper.RestoreDetailViewActionButton();
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => SteamMultiplayer.Instance?.PresentLobby());
+
+            __instance.DismissFlowCoordinator(
+                flowCoordinator,
+                HMUI.ViewController.AnimationDirection.Horizontal,
+                () => SteamMultiplayer.Instance?.PresentLobby(),
+                true
+            );
+            return false;
         }
     }
 

@@ -192,6 +192,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme()
                     : null;
 
+                var l_BeatmapKey = p_Level.GetBeatmapKeys().FirstOrDefault(x =>
+                    x.characteristic.SerializedName() == p_CharSO.serializedName && x.difficulty == p_Difficulty);
+
                 CP_SDK_BS.Game.Levels.StartBeatmapLevel(
                     level: p_Level,
                     characteristic: p_CharSO,
@@ -200,7 +203,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     overrideEnvironmentSettings: l_PlayerData?.overrideEnvironmentSettings,
                     colorScheme: l_ColorScheme,
                     gameplayModifiers: p_Modifiers,
-                    playerSettings: l_PlayerData?.playerSpecificSettings
+                    playerSettings: l_PlayerData?.playerSpecificSettings,
+                    songFinishedCallback: (p_Transition, p_Results) => SaveLocalBeatSaberProgress(l_BeatmapKey, p_Results)
                 );
             }
             catch (Exception l_Ex)
@@ -212,6 +216,38 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             finally
             {
                 IsLaunchingFromSync = false;
+            }
+        }
+
+        private static void SaveLocalBeatSaberProgress(BeatmapKey p_BeatmapKey, LevelCompletionResults p_Results)
+        {
+            try
+            {
+                if (p_Results == null || !p_BeatmapKey.IsValid())
+                    return;
+
+                bool l_Cleared = p_Results.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
+                bool l_Failed = p_Results.levelEndStateType == LevelCompletionResults.LevelEndStateType.Failed;
+                if (!l_Cleared && !l_Failed)
+                    return;
+
+                var l_PlayerDataModel = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault();
+                var l_PlayerData = l_PlayerDataModel?.playerData;
+                if (l_PlayerData == null)
+                    return;
+
+                var l_Stats = l_PlayerData.GetOrCreatePlayerLevelStatsData(in p_BeatmapKey);
+                l_PlayerData.IncreaseNumberOfGameplays(l_Stats);
+                l_PlayerData.playerAllOverallStatsData?.soloFreePlayOverallStatsData?.UpdateWithLevelCompletionResults(p_Results);
+
+                if (l_Cleared && !p_Results.invalidated && !p_Results.gameplayModifiers.zenMode)
+                    l_Stats.UpdateScoreData(p_Results.score.modified, p_Results.maxCombo, p_Results.fullCombo, p_Results.rank);
+
+                l_PlayerDataModel.FireAsyncSaveAndForget();
+            }
+            catch (Exception l_Ex)
+            {
+                Logger.Instance?.Warning($"[GameplaySync.SaveLocalBeatSaberProgress] {l_Ex.Message}");
             }
         }
 

@@ -373,8 +373,9 @@ namespace ChatPlexMod_SteamMultiplayer
 
         internal void PresentLobby()
         {
-            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(() =>
+            void ShowNow()
             {
+                EnsureInputModuleEnabled();
                 var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
                 if (l_FC == null)
                     return;
@@ -384,7 +385,17 @@ namespace ChatPlexMod_SteamMultiplayer
                 if (l_Views.Item1 != null)
                     l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
                 UpdateBanner();
-            }));
+                EnsureInputModuleEnabled();
+            }
+
+            var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+            if (l_GameMFC == null || !l_GameMFC.isInTransition)
+            {
+                ShowNow();
+                return;
+            }
+
+            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(ShowNow));
         }
 
         internal void OpenNativeSoloSongPicker()
