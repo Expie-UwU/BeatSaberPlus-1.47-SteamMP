@@ -166,9 +166,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         int l_Bpm = Mathf.RoundToInt(l_Beatmap.beatsPerMinute);
                         l_ExtraInfo = $"  |  {l_TimeStr}  |  {l_Bpm} BPM";
 
-                        if (BeatmapCharacteristicExtensions.BeatmapCharacteristicFromSerializedName(l_Lobby.SelectedSong.CharacteristicSerializedName, out var l_CharSO))
+                        var l_Key = l_Beatmap.GetBeatmapKeys().FirstOrDefault(k =>
+                            k.characteristic.SerializedName() == l_Lobby.SelectedSong.CharacteristicSerializedName
+                            && (int)k.difficulty == l_Lobby.SelectedSong.Difficulty);
+                        if (l_Key.IsValid())
                         {
-                            var l_Key = new BeatmapKey(l_Beatmap.levelID, GameplayType.BeatSaber, l_CharSO, (BeatmapDifficulty)l_Lobby.SelectedSong.Difficulty);
                             var l_BasicData = l_Beatmap.GetDifficultyBeatmapData(in l_Key);
                             if (l_BasicData != null)
                                 l_ExtraInfo += $"  |  {l_BasicData.notesCount} Notes  |  NJS {l_BasicData.noteJumpMovementSpeed:0.#}";

@@ -64,6 +64,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LobbyManager.OnLaunchGoReceived -= HandleLaunchGo;
             CP_SDK_BS.Game.Logic.OnLevelStarted -= OnLevelStarted;
             CP_SDK_BS.Game.Logic.OnLevelEnded -= OnLevelEnded;
+            m_PendingLaunchAction = null;
+            m_PendingMatchId = 0;
+            if (m_BarrierCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
+                m_BarrierCoroutine = null;
+            }
             UnhookGameplay();
         }
 

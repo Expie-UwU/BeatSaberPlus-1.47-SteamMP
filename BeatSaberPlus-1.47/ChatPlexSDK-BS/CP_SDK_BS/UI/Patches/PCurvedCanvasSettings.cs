@@ -9,6 +9,17 @@ namespace CP_SDK_BS.UI.Patches
     internal static class PCurvedCanvasSettings
     {
         private static bool Prefix(HMUI.CurvedCanvasSettings __instance)
-            => __instance != null && __instance.canvas != null;
+        {
+            if (__instance == null)
+                return false;
+
+            if (__instance.canvas == null)
+            {
+                __instance.raycastTarget = false;
+                return false;
+            }
+
+            return true;
+        }
     }
 }

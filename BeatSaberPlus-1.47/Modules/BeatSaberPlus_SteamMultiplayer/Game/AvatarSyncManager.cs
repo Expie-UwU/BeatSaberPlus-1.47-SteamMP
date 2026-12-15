@@ -301,12 +301,28 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 p_Mat.SetColor("_BaseColor", p_Color);
         }
 
-        private Material CreateTrailMat(Color p_Color)
+        private Material CreateTrailMat()
         {
-            var l_Shader = Shader.Find("Sprites/Default") ?? m_UnlitShader ?? Shader.Find("Standard");
-            var l_Mat = new Material(l_Shader);
-            SetMatColor(l_Mat, p_Color);
-            return l_Mat;
+            var l_ParticlesShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (l_ParticlesShader != null)
+            {
+                var l_Mat = new Material(l_ParticlesShader);
+                l_Mat.SetOverrideTag("RenderType", "Transparent");
+                l_Mat.SetFloat("_Surface", 1.0f);
+                l_Mat.SetFloat("_Blend", 0.0f);
+                l_Mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                l_Mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                l_Mat.SetFloat("_ZWrite", 0.0f);
+                l_Mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                l_Mat.renderQueue = 3000;
+                SetMatColor(l_Mat, Color.white);
+                return l_Mat;
+            }
+
+            var l_Shader = m_UnlitShader ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            var l_Fallback = new Material(l_Shader);
+            SetMatColor(l_Fallback, Color.white);
+            return l_Fallback;
         }
 
         private void SpawnLobbyAvatars()
@@ -358,8 +374,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             var l_RightColor = AvatarSkinPacket.ToColor(l_Skin?.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
             l_Avatar.LeftBladeMat = CreateMat(l_LeftColor);
             l_Avatar.RightBladeMat = CreateMat(l_RightColor);
-            l_Avatar.LeftTrailMat = CreateTrailMat(l_LeftColor);
-            l_Avatar.RightTrailMat = CreateTrailMat(l_RightColor);
+            l_Avatar.LeftTrailMat = CreateTrailMat();
+            l_Avatar.RightTrailMat = CreateTrailMat();
 
             // Try cloning native Beat Saber BeatAvatarVisualController if loaded in scene/resources
             var l_PartsModel = EnsureAvatarPartsModel();
@@ -492,12 +508,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_Tip.transform.localPosition = new Vector3(0f, 0f, 0.88f);
 
             var l_Trail = l_Tip.AddComponent<TrailRenderer>();
-            l_Trail.time = 0.14f;
-            l_Trail.startWidth = 0.08f;
+            l_Trail.time = 0.11f;
+            l_Trail.startWidth = 0.06f;
             l_Trail.endWidth = 0.0f;
-            l_Trail.minVertexDistance = 0.02f;
+            l_Trail.minVertexDistance = 0.025f;
+            l_Trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            l_Trail.receiveShadows = false;
+            l_Trail.emitting = false;
             l_Trail.sharedMaterial = p_TrailMat;
-            l_Trail.startColor = new Color(p_TrailColor.r, p_TrailColor.g, p_TrailColor.b, 0.55f);
+            l_Trail.startColor = new Color(p_TrailColor.r, p_TrailColor.g, p_TrailColor.b, 0.6f);
             l_Trail.endColor = new Color(p_TrailColor.r, p_TrailColor.g, p_TrailColor.b, 0f);
             return l_Trail;
         }
@@ -594,16 +613,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         var l_RightColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
                         SetMatColor(l_Avatar.LeftBladeMat, l_LeftColor);
                         SetMatColor(l_Avatar.RightBladeMat, l_RightColor);
-                        SetMatColor(l_Avatar.LeftTrailMat, l_LeftColor);
-                        SetMatColor(l_Avatar.RightTrailMat, l_RightColor);
                         if (l_Avatar.LeftTrail != null)
                         {
-                            l_Avatar.LeftTrail.startColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0.55f);
+                            l_Avatar.LeftTrail.startColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0.6f);
                             l_Avatar.LeftTrail.endColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0f);
                         }
                         if (l_Avatar.RightTrail != null)
                         {
-                            l_Avatar.RightTrail.startColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0.55f);
+                            l_Avatar.RightTrail.startColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0.6f);
                             l_Avatar.RightTrail.endColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0f);
                         }
 
@@ -646,7 +663,23 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_Avatar.TargetLeftRot = new Quaternion(p_Pose.lrx, p_Pose.lry, p_Pose.lrz, p_Pose.lrw);
             l_Avatar.TargetRightPos = new Vector3(p_Pose.rx, p_Pose.ry, p_Pose.rz);
             l_Avatar.TargetRightRot = new Quaternion(p_Pose.rrx, p_Pose.rry, p_Pose.rrz, p_Pose.rrw);
-            l_Avatar.HasPose = true;
+            if (!l_Avatar.HasPose)
+            {
+                l_Avatar.HasPose = true;
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                {
+                    if (l_Avatar.LeftTrail != null)
+                    {
+                        l_Avatar.LeftTrail.Clear();
+                        l_Avatar.LeftTrail.emitting = true;
+                    }
+                    if (l_Avatar.RightTrail != null)
+                    {
+                        l_Avatar.RightTrail.Clear();
+                        l_Avatar.RightTrail.emitting = true;
+                    }
+                });
+            }
         }
 
         private void OnUpdate()
