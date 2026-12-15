@@ -162,6 +162,12 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     {
         private static bool Prefix(GameMode gameMode, in BeatmapKey beatmapKey, BeatmapLevel beatmapLevel)
         {
+            if (GameplaySync.IsLaunchingFromSync)
+            {
+                SteamMultiplayer.IsSelectingSongInSolo = false;
+                return true;
+            }
+
             if (SteamMultiplayer.IsSelectingSongInSolo)
             {
                 SteamMultiplayer.IsSelectingSongInSolo = false;

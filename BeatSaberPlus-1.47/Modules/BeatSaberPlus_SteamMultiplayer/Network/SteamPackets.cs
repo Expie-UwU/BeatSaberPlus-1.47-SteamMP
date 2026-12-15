@@ -14,7 +14,10 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         SongFinished = 5,
         AvatarPose = 6,
         AvatarSkin = 7,
-        Ping = 8
+        Ping = 8,
+        Countdown = 9,
+        MapLoaded = 10,
+        LaunchGo = 11
     }
 
     internal class PacketEnvelope
@@ -186,6 +189,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int Score { get; set; }
         public int Combo { get; set; }
         public float Accuracy { get; set; }
+        public int Misses { get; set; }
+        public bool FullCombo { get; set; } = true;
         public bool Failed { get; set; }
     }
 
@@ -194,7 +199,26 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int FinalScore { get; set; }
         public int MaxCombo { get; set; }
         public float Accuracy { get; set; }
+        public int Misses { get; set; }
+        public bool FullCombo { get; set; }
         public bool Cleared { get; set; }
+    }
+
+    internal class CountdownPacket
+    {
+        public bool Active { get; set; }
+        public int SecondsLeft { get; set; }
+        public string Reason { get; set; }
+    }
+
+    internal class MapLoadedPacket
+    {
+        public long MatchId { get; set; }
+    }
+
+    internal class LaunchGoPacket
+    {
+        public long MatchId { get; set; }
     }
 
     internal class AvatarPosePacket
@@ -243,8 +267,10 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public float[] clothesPrimaryColor { get; set; }
         public float[] clothesSecondaryColor { get; set; }
         public float[] clothesDetailColor { get; set; }
+        public float[] leftSaberColor { get; set; }
+        public float[] rightSaberColor { get; set; }
 
-        private static float[] ToArr(Color c) => new[] { c.r, c.g, c.b, c.a };
+        public static float[] ToArr(Color c) => new[] { c.r, c.g, c.b, c.a };
         public static Color ToColor(float[] a, Color fallback)
             => (a != null && a.Length >= 4) ? new Color(a[0], a[1], a[2], a[3]) : fallback;
 

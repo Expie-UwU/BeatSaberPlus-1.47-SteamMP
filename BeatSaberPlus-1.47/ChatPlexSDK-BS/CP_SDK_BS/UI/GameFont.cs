@@ -21,11 +21,29 @@ namespace CP_SDK_BS.UI
         /// <returns></returns>
         public static TMP_FontAsset GetGameFont()
         {
-            if (m_BaseGameFont || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            if (m_BaseGameFont != null)
                 return m_BaseGameFont;
 
             m_BaseGameFont = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().Where(t => t.name == "Teko-Medium SDF").FirstOrDefault();
+            if (m_BaseGameFont != null)
+                TryAssignTMPDefaultFont(m_BaseGameFont);
+
             return m_BaseGameFont;
+        }
+        /// <summary>
+        /// Assign fallback TMP default font asset when LiberationSans SDF is missing
+        /// </summary>
+        private static void TryAssignTMPDefaultFont(TMP_FontAsset p_Font)
+        {
+            try
+            {
+                if (TMP_Settings.instance != null && TMP_Settings.defaultFontAsset == null)
+                {
+                    var l_Field = typeof(TMP_Settings).GetField("m_defaultFontAsset", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    l_Field?.SetValue(TMP_Settings.instance, p_Font);
+                }
+            }
+            catch { }
         }
         /// <summary>
         /// Get main game font curved material
@@ -33,7 +51,7 @@ namespace CP_SDK_BS.UI
         /// <returns></returns>
         public static Material GetGameFontSharedMaterial()
         {
-            if (m_BaseGameFontSharedMaterial || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            if (m_BaseGameFontSharedMaterial != null)
                 return m_BaseGameFontSharedMaterial;
 
             var l_Template = Resources.FindObjectsOfTypeAll<Material>().LastOrDefault(t => t.name == "Teko-Medium SDF Curved Softer")

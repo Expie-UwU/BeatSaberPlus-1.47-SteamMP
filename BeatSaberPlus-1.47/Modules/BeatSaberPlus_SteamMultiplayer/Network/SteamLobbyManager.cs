@@ -17,6 +17,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int LiveScore { get; set; }
         public int LiveCombo { get; set; }
         public float LiveAccuracy { get; set; }
+        public int LiveMisses { get; set; }
+        public bool FullCombo { get; set; } = true;
+        public long LoadedMatchId { get; set; }
         public bool Failed { get; set; }
         public bool Finished { get; set; }
         public AvatarSkinPacket AvatarSkin { get; set; }
@@ -30,6 +33,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int FinalScore { get; set; }
         public int MaxCombo { get; set; }
         public float Accuracy { get; set; }
+        public int Misses { get; set; }
+        public bool FullCombo { get; set; }
         public bool Failed { get; set; }
         public bool Finished { get; set; }
     }
@@ -71,6 +76,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private bool? m_LastPublishedHasSong;
         private float m_CountdownEndTime;
         private int m_LastPublishedCountdown;
+        private long m_PendingBarrierMatchId;
+        private float m_PendingBarrierDeadline;
+        private BasicUIAudioManager m_UIAudioManager;
 
         internal CSteamID LobbyId { get; private set; } = CSteamID.Nil;
         internal bool IsInLobby => LobbyId != CSteamID.Nil;
@@ -87,7 +95,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         internal SteamP2PTransport Transport { get; set; }
 
         internal event Action OnStateChanged;
+        internal event Action OnScoreChanged;
         internal event Action<StartSongPacket> OnStartSongReceived;
+        internal event Action<long> OnLaunchGoReceived;
         internal event Action<CSteamID, AvatarPosePacket> OnAvatarPoseReceived;
 
         public void Initialize()
@@ -298,6 +308,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             CountdownSecondsLeft = 0;
             m_CountdownEndTime = 0f;
             m_LastPublishedCountdown = 0;
+            m_PendingBarrierMatchId = 0;
+            m_PendingBarrierDeadline = 0f;
             m_LastCheckedLevelId = null;
             m_LastPublishedHasSong = null;
             Modifiers = new RoomModifiers();
@@ -450,10 +462,32 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             OnStateChanged?.Invoke();
         }
 
+        private void PlayCountdownTickSound()
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                try
+                {
+                    if (m_UIAudioManager == null)
+                        m_UIAudioManager = UnityEngine.Resources.FindObjectsOfTypeAll<BasicUIAudioManager>().FirstOrDefault();
+
+                    m_UIAudioManager?.HandleButtonClickEvent();
+                }
+                catch { }
+            });
+        }
+
         public void StartMatchCountdown(int p_Seconds = 3)
         {
             if (!IsInLobby || !IsHost)
                 return;
+
+            if (GetMembersSnapshot().Any(m => m.InGame))
+            {
+                StatusMessage = "Wait for players in game to finish!";
+                OnStateChanged?.Invoke();
+                return;
+            }
 
             if (string.IsNullOrEmpty(SelectedSong.LevelId))
             {
@@ -473,6 +507,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_CountdownEndTime = UnityEngine.Time.realtimeSinceStartup + p_Seconds;
             m_LastPublishedCountdown = p_Seconds;
             StatusMessage = $"Starting in {p_Seconds}...";
+
+            Transport?.SendToAll(EPacketType.Countdown, new CountdownPacket
+            {
+                Active = true,
+                SecondsLeft = p_Seconds
+            }, true);
+            PlayCountdownTickSound();
 
             try
             {
@@ -495,6 +536,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_LastPublishedCountdown = 0;
             StatusMessage = p_Reason;
 
+            if (IsInLobby && IsHost)
+            {
+                Transport?.SendToAll(EPacketType.Countdown, new CountdownPacket
+                {
+                    Active = false,
+                    SecondsLeft = 0,
+                    Reason = p_Reason
+                }, true);
+            }
+
             try
             {
                 if (IsInLobby && IsHost && SteamAPI.IsSteamRunning())
@@ -507,6 +558,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
         public void TickCountdown()
         {
+            if (m_PendingBarrierMatchId != 0 && IsInLobby && IsHost
+                && UnityEngine.Time.realtimeSinceStartup >= m_PendingBarrierDeadline)
+            {
+                CheckBarrierAndSendGo(m_PendingBarrierMatchId);
+            }
+
             if (!IsCountingDown || !IsInLobby || !IsHost)
                 return;
 
@@ -535,6 +592,14 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 m_LastPublishedCountdown = l_Remaining;
                 CountdownSecondsLeft = l_Remaining;
                 StatusMessage = $"Starting in {l_Remaining}...";
+
+                Transport?.SendToAll(EPacketType.Countdown, new CountdownPacket
+                {
+                    Active = true,
+                    SecondsLeft = l_Remaining
+                }, true);
+                PlayCountdownTickSound();
+
                 try
                 {
                     if (SteamAPI.IsSteamRunning())
@@ -570,10 +635,53 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 Modifiers = Modifiers.Clone()
             };
 
+            m_PendingBarrierMatchId = l_Packet.StartTimestampUtcMs;
+            m_PendingBarrierDeadline = UnityEngine.Time.realtimeSinceStartup + 3.0f;
+
             Transport?.SendToAll(EPacketType.StartSong, l_Packet, true);
             StatusMessage = $"Starting {SelectedSong.SongName}...";
             OnStateChanged?.Invoke();
             OnStartSongReceived?.Invoke(l_Packet);
+        }
+
+        public void NotifyMapLoaded(long p_MatchId)
+        {
+            if (!IsInLobby || p_MatchId == 0 || !SteamAPI.IsSteamRunning())
+                return;
+
+            var l_LocalId = SteamUser.GetSteamID().m_SteamID;
+            lock (m_Lock)
+            {
+                if (m_Members.TryGetValue(l_LocalId, out var l_State))
+                    l_State.LoadedMatchId = p_MatchId;
+            }
+
+            if (IsHost)
+                CheckBarrierAndSendGo(p_MatchId);
+            else
+                Transport?.SendToAll(EPacketType.MapLoaded, new MapLoadedPacket { MatchId = p_MatchId }, true);
+        }
+
+        private void CheckBarrierAndSendGo(long p_MatchId)
+        {
+            if (!IsHost || m_PendingBarrierMatchId != p_MatchId || p_MatchId == 0)
+                return;
+
+            bool l_AllLoaded;
+            lock (m_Lock)
+            {
+                l_AllLoaded = m_Members.Values
+                    .Where(m => m.HasSong)
+                    .All(m => m.LoadedMatchId == p_MatchId);
+            }
+
+            if (l_AllLoaded || UnityEngine.Time.realtimeSinceStartup >= m_PendingBarrierDeadline)
+            {
+                m_PendingBarrierMatchId = 0;
+                m_PendingBarrierDeadline = 0f;
+                Transport?.SendToAll(EPacketType.LaunchGo, new LaunchGoPacket { MatchId = p_MatchId }, true);
+                OnLaunchGoReceived?.Invoke(p_MatchId);
+            }
         }
 
         public void BroadcastStartForNativeSolo(BeatmapLevel p_Level, BeatmapKey p_Key)
@@ -608,7 +716,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             OnStateChanged?.Invoke();
         }
 
-        public void UpdateLocalScore(int p_Score, int p_Combo, float p_Accuracy, bool p_Failed)
+        public void UpdateLocalScore(int p_Score, int p_Combo, float p_Accuracy, int p_Misses, bool p_FullCombo, bool p_Failed)
         {
             if (!IsInLobby || !SteamAPI.IsSteamRunning())
                 return;
@@ -621,6 +729,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     l_State.LiveScore = p_Score;
                     l_State.LiveCombo = p_Combo;
                     l_State.LiveAccuracy = p_Accuracy;
+                    l_State.LiveMisses = p_Misses;
+                    l_State.FullCombo = p_FullCombo;
                     l_State.Failed = p_Failed;
                 }
             }
@@ -630,13 +740,15 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 Score = p_Score,
                 Combo = p_Combo,
                 Accuracy = p_Accuracy,
+                Misses = p_Misses,
+                FullCombo = p_FullCombo,
                 Failed = p_Failed
             }, false);
 
-            OnStateChanged?.Invoke();
+            OnScoreChanged?.Invoke();
         }
 
-        public void NotifySongFinished(int p_FinalScore, int p_MaxCombo, float p_Accuracy, bool p_Cleared)
+        public void NotifySongFinished(int p_FinalScore, int p_MaxCombo, float p_Accuracy, int p_Misses, bool p_FullCombo, bool p_Cleared)
         {
             if (!IsInLobby || !SteamAPI.IsSteamRunning())
                 return;
@@ -649,6 +761,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     l_State.LiveScore = p_FinalScore;
                     l_State.LiveCombo = p_MaxCombo;
                     l_State.LiveAccuracy = p_Accuracy;
+                    l_State.LiveMisses = p_Misses;
+                    l_State.FullCombo = p_FullCombo;
                     l_State.Failed = !p_Cleared;
                     l_State.Finished = true;
                 }
@@ -659,6 +773,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 FinalScore = p_FinalScore,
                 MaxCombo = p_MaxCombo,
                 Accuracy = p_Accuracy,
+                Misses = p_Misses,
+                FullCombo = p_FullCombo,
                 Cleared = p_Cleared
             }, true);
 
@@ -682,6 +798,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         FinalScore = l_M.LiveScore,
                         MaxCombo = l_M.LiveCombo,
                         Accuracy = l_M.LiveAccuracy,
+                        Misses = l_M.LiveMisses,
+                        FullCombo = l_M.FullCombo,
                         Failed = l_M.Failed,
                         Finished = l_M.Finished
                     });
@@ -738,6 +856,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                 }
                             }
                             OnStateChanged?.Invoke();
+                            if (IsHost && IsCountingDown && !l_Pkt.Ready)
+                                CancelMatchCountdown("Cancelled (player unready)");
                             break;
                         }
 
@@ -746,6 +866,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     case EPacketType.SongSelect:
                         {
+                            if (IsHost && IsCountingDown)
+                                CancelMatchCountdown("Cancelled (song changed)");
                             var l_Pkt = JsonConvert.DeserializeObject<SongSelectPacket>(p_Envelope.Payload);
                             SelectedSong = new SelectedSongInfo
                             {
@@ -790,10 +912,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                     l_State.LiveScore = l_Pkt.Score;
                                     l_State.LiveCombo = l_Pkt.Combo;
                                     l_State.LiveAccuracy = l_Pkt.Accuracy;
+                                    l_State.LiveMisses = l_Pkt.Misses;
+                                    l_State.FullCombo = l_Pkt.FullCombo;
                                     l_State.Failed = l_Pkt.Failed;
                                 }
                             }
-                            OnStateChanged?.Invoke();
+                            OnScoreChanged?.Invoke();
                             break;
                         }
 
@@ -807,6 +931,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                     l_State.LiveScore = l_Pkt.FinalScore;
                                     l_State.LiveCombo = l_Pkt.MaxCombo;
                                     l_State.LiveAccuracy = l_Pkt.Accuracy;
+                                    l_State.LiveMisses = l_Pkt.Misses;
+                                    l_State.FullCombo = l_Pkt.FullCombo;
                                     l_State.Failed = !l_Pkt.Cleared;
                                     l_State.Finished = true;
                                     l_State.InGame = false;
@@ -814,6 +940,55 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             }
                             SnapshotLastMatchResults();
                             OnStateChanged?.Invoke();
+                            break;
+                        }
+
+                    case EPacketType.Countdown:
+                        {
+                            if (!IsHost)
+                            {
+                                var l_Pkt = JsonConvert.DeserializeObject<CountdownPacket>(p_Envelope.Payload);
+                                if (l_Pkt != null)
+                                {
+                                    IsCountingDown = l_Pkt.Active && l_Pkt.SecondsLeft > 0;
+                                    CountdownSecondsLeft = l_Pkt.Active ? l_Pkt.SecondsLeft : 0;
+                                    StatusMessage = l_Pkt.Active
+                                        ? $"Host starting in {l_Pkt.SecondsLeft}..."
+                                        : (string.IsNullOrEmpty(l_Pkt.Reason) ? "Start cancelled" : l_Pkt.Reason);
+                                    if (l_Pkt.Active && l_Pkt.SecondsLeft > 0)
+                                        PlayCountdownTickSound();
+                                    OnStateChanged?.Invoke();
+                                }
+                            }
+                            break;
+                        }
+
+                    case EPacketType.MapLoaded:
+                        {
+                            if (IsHost)
+                            {
+                                var l_Pkt = JsonConvert.DeserializeObject<MapLoadedPacket>(p_Envelope.Payload);
+                                if (l_Pkt != null)
+                                {
+                                    lock (m_Lock)
+                                    {
+                                        if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
+                                            l_State.LoadedMatchId = l_Pkt.MatchId;
+                                    }
+                                    CheckBarrierAndSendGo(l_Pkt.MatchId);
+                                }
+                            }
+                            break;
+                        }
+
+                    case EPacketType.LaunchGo:
+                        {
+                            if (!IsHost)
+                            {
+                                var l_Pkt = JsonConvert.DeserializeObject<LaunchGoPacket>(p_Envelope.Payload);
+                                if (l_Pkt != null)
+                                    OnLaunchGoReceived?.Invoke(l_Pkt.MatchId);
+                            }
                             break;
                         }
 
@@ -857,6 +1032,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     l_Member.LiveScore = 0;
                     l_Member.LiveCombo = 0;
                     l_Member.LiveAccuracy = 100f;
+                    l_Member.LiveMisses = 0;
+                    l_Member.FullCombo = true;
+                    l_Member.LoadedMatchId = 0;
                     l_Member.Failed = false;
                     l_Member.Finished = false;
                 }
@@ -917,7 +1095,11 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private void OnLobbyChatUpdate(LobbyChatUpdate_t p_Callback)
         {
             if (p_Callback.m_ulSteamIDLobby == LobbyId.m_SteamID)
+            {
+                if (IsHost && IsCountingDown)
+                    CancelMatchCountdown("Cancelled (lobby members changed)");
                 RefreshMembers();
+            }
         }
 
         private void OnLobbyDataUpdate(LobbyDataUpdate_t p_Callback)

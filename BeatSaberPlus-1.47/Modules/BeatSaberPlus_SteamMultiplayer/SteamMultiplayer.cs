@@ -46,6 +46,7 @@ namespace ChatPlexMod_SteamMultiplayer
         private Transform m_RearSetupRoot;
         private CP_SDK.UI.Components.CFloatingPanel m_RearSetupPanel;
         private RearSetupView m_RearSetupView;
+        private float m_LastMenuScoreRefreshTime;
 
         private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
         {
@@ -63,12 +64,23 @@ namespace ChatPlexMod_SteamMultiplayer
                 .BuildUI(transform);
             }
 
-            public void SetRank(int p_Rank, int p_Total)
+            public void SetRank(int p_Rank, int p_Total, int p_Delta, bool p_HasDelta, bool p_FullCombo)
             {
                 CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                 {
                     if (m_Text != null && m_Text.Element != null)
-                        m_Text.SetText($"<b><color=#55CCFF>{p_Rank}</color><color=#AAAAAA>/{p_Total}</color></b>");
+                    {
+                        string l_RankColor = p_Rank == 1 ? "#FFD700" : "#55CCFF";
+                        string l_DeltaStr = "";
+                        if (p_HasDelta)
+                        {
+                            string l_Sign = p_Delta >= 0 ? "+" : "";
+                            string l_DeltaColor = p_Delta >= 0 ? "#55FF55" : "#FF9966";
+                            l_DeltaStr = $"  <size=70%><color={l_DeltaColor}>{l_Sign}{p_Delta:N0}</color></size>";
+                        }
+                        string l_FcStr = p_FullCombo ? " <size=65%><color=#55FF55>FC</color></size>" : "";
+                        m_Text.SetText($"<b><color={l_RankColor}>{p_Rank}</color><color=#AAAAAA>/{p_Total}</color></b>{l_DeltaStr}{l_FcStr}");
+                    }
                 });
             }
         }
@@ -129,6 +141,7 @@ namespace ChatPlexMod_SteamMultiplayer
 
             Transport.OnPacketReceived += LobbyManager.HandlePacket;
             LobbyManager.OnStateChanged += OnLobbyStateChanged;
+            LobbyManager.OnScoreChanged += OnLobbyScoreChanged;
             GameplaySync.OnLaunchError += OnLaunchError;
             CP_SDK.ChatPlexSDK.OnGenericSceneChange += OnGenericSceneChange;
             CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += OnMenuSceneLoaded;
@@ -166,6 +179,7 @@ namespace ChatPlexMod_SteamMultiplayer
             if (LobbyManager != null)
             {
                 LobbyManager.OnStateChanged -= OnLobbyStateChanged;
+                LobbyManager.OnScoreChanged -= OnLobbyScoreChanged;
                 LobbyManager.Shutdown();
                 LobbyManager = null;
             }
@@ -219,6 +233,19 @@ namespace ChatPlexMod_SteamMultiplayer
             RefreshUnderTrackRank();
         }
 
+        private void OnLobbyScoreChanged()
+        {
+            m_HudView?.RefreshScores();
+            RefreshUnderTrackRank();
+
+            if (CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
+                && Time.realtimeSinceStartup - m_LastMenuScoreRefreshTime >= 0.5f)
+            {
+                m_LastMenuScoreRefreshTime = Time.realtimeSinceStartup;
+                m_PlayersResultsView?.RefreshUI();
+            }
+        }
+
         private void OnLaunchError(string p_Message)
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
@@ -270,13 +297,25 @@ namespace ChatPlexMod_SteamMultiplayer
                 .ToList();
             ulong l_LocalId = Steamworks.SteamAPI.IsSteamRunning() ? Steamworks.SteamUser.GetSteamID().m_SteamID : 0;
             int l_Rank = 1;
+            int l_Delta = 0;
+            bool l_HasDelta = false;
+            bool l_FullCombo = true;
             if (l_LocalId != 0)
             {
                 int l_Idx = l_Members.FindIndex(x => x.SteamId.m_SteamID == l_LocalId);
                 if (l_Idx >= 0)
+                {
                     l_Rank = l_Idx + 1;
+                    l_FullCombo = l_Members[l_Idx].FullCombo && !l_Members[l_Idx].Failed;
+                    if (l_Members.Count >= 2)
+                    {
+                        l_HasDelta = true;
+                        int l_CompareIdx = l_Idx == 0 ? 1 : 0;
+                        l_Delta = l_Members[l_Idx].LiveScore - l_Members[l_CompareIdx].LiveScore;
+                    }
+                }
             }
-            m_RankView.SetRank(l_Rank, l_Members.Count);
+            m_RankView.SetRank(l_Rank, l_Members.Count, l_Delta, l_HasDelta, l_FullCombo);
         }
 
         private void CreateHUD()
@@ -302,7 +341,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameObject.DontDestroyOnLoad(m_RankRoot);
 
                 m_RankPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRankHUD", m_RankRoot);
-                m_RankPanel.SetSize(new Vector2(50f, 18f));
+                m_RankPanel.SetSize(new Vector2(68f, 18f));
                 m_RankPanel.SetTransformDirect(new Vector3(0f, -0.10f, 4.2f), new Vector3(16f, 0f, 0f));
                 m_RankPanel.SetBackground(false);
                 m_RankPanel.SetRadius(140f);

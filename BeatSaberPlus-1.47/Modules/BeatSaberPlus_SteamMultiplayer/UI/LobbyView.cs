@@ -157,7 +157,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     string l_Author = l_Beatmap != null && !string.IsNullOrEmpty(l_Beatmap.songAuthorName)
                         ? l_Beatmap.songAuthorName
                         : "Beat Saber Map";
-                    m_SongSubText?.SetText($"{l_Author}  |  {l_Lobby.SelectedSong.CharacteristicSerializedName} - {l_DiffName}");
+                    string l_DiffColor = GetDiffColor(l_Lobby.SelectedSong.Difficulty);
+                    string l_ExtraInfo = "";
+                    if (l_Beatmap != null)
+                    {
+                        int l_Sec = Mathf.Max(0, Mathf.RoundToInt(l_Beatmap.songDuration));
+                        string l_TimeStr = $"{l_Sec / 60}:{l_Sec % 60:00}";
+                        int l_Bpm = Mathf.RoundToInt(l_Beatmap.beatsPerMinute);
+                        l_ExtraInfo = $"  |  {l_TimeStr}  |  {l_Bpm} BPM";
+
+                        if (BeatmapCharacteristicExtensions.BeatmapCharacteristicFromSerializedName(l_Lobby.SelectedSong.CharacteristicSerializedName, out var l_CharSO))
+                        {
+                            var l_Key = new BeatmapKey(l_Beatmap.levelID, GameplayType.BeatSaber, l_CharSO, (BeatmapDifficulty)l_Lobby.SelectedSong.Difficulty);
+                            var l_BasicData = l_Beatmap.GetDifficultyBeatmapData(in l_Key);
+                            if (l_BasicData != null)
+                                l_ExtraInfo += $"  |  {l_BasicData.notesCount} Notes  |  NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
+                        }
+                    }
+                    m_SongSubText?.SetText($"{l_Author}  |  {l_Lobby.SelectedSong.CharacteristicSerializedName} - <color={l_DiffColor}><b>{l_DiffName}</b></color>{l_ExtraInfo}");
 
                     if (m_LastCoverLevelId != l_Lobby.SelectedSong.LevelId)
                     {
@@ -211,10 +228,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_UseSoloSongBtn.SetInteractable(l_InLobby);
                 m_UseSoloSongBtn.SetText(l_IsHost ? "Select Song" : "Suggest Song");
 
+                bool l_AnyInGame = l_Members.Any(m => m.InGame);
                 m_ReadyBtn.SetInteractable(l_InLobby);
                 m_ReadyBtn.SetText(l_Lobby.LocalReady ? "Ready: ON" : "Ready: OFF");
-                m_StartBtn.SetInteractable(l_InLobby && l_IsHost && l_HasSong);
-                m_StartBtn.SetText((l_IsHost && l_Lobby.IsCountingDown) ? $"Cancel ({l_Lobby.CountdownSecondsLeft})" : "Start Match");
+                m_StartBtn.SetInteractable(l_InLobby && l_IsHost && l_HasSong && (!l_AnyInGame || l_Lobby.IsCountingDown));
+                m_StartBtn.SetText((l_IsHost && l_Lobby.IsCountingDown)
+                    ? $"Cancel ({l_Lobby.CountdownSecondsLeft})"
+                    : (l_AnyInGame ? "Match in Progress..." : "Start Match"));
             });
         }
 
@@ -370,6 +390,19 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private void OnVanillaSetupClicked()
         {
             SteamMultiplayer.Instance?.OpenVanillaPlayerSetup();
+        }
+
+        private static string GetDiffColor(int p_Diff)
+        {
+            switch ((BeatmapDifficulty)p_Diff)
+            {
+                case BeatmapDifficulty.Easy: return "#3CB371";
+                case BeatmapDifficulty.Normal: return "#59B0F4";
+                case BeatmapDifficulty.Hard: return "#FF9800";
+                case BeatmapDifficulty.Expert: return "#FF4455";
+                case BeatmapDifficulty.ExpertPlus: return "#B565FF";
+                default: return "#FFFFFF";
+            }
         }
     }
 }

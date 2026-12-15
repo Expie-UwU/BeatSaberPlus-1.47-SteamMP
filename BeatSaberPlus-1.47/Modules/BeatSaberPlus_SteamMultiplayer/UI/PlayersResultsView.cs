@@ -81,12 +81,17 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 {
                     var l_ResSB = new StringBuilder();
                     l_ResSB.AppendLine($"<i>{l_LastResults[0].SongName}</i>");
+                    int l_TopScore = l_LastResults[0].FinalScore;
                     for (int l_I = 0; l_I < l_LastResults.Count; ++l_I)
                     {
                         var l_R = l_LastResults[l_I];
                         var l_Grade = GetRankLabel(l_R.Accuracy);
+                        var l_RankColor = l_I == 0 ? "#FFD700" : (l_I == 1 ? "#E0E0E0" : (l_I == 2 ? "#CD7F32" : "#AAAAAA"));
+                        var l_Prefix = l_I == 0 ? "★ #1" : $"#{l_I + 1}";
+                        var l_Delta = (l_I > 0 && l_TopScore > l_R.FinalScore) ? $" <color=#FF9966>(-{l_TopScore - l_R.FinalScore:N0})</color>" : "";
+                        var l_ComboTag = l_R.Failed ? "" : (l_R.FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{l_R.Misses}m</color>");
                         var l_State = l_R.Failed ? "<color=#FF5555>FAIL</color>" : (l_R.Finished ? "<color=#55FF55>CLEAR</color>" : "<color=#55CCFF>LIVE</color>");
-                        l_ResSB.AppendLine($"#{l_I + 1} <b>{l_R.Name}</b>  [{l_Grade}] {l_R.Accuracy:F1}%  {l_R.FinalScore} ({l_R.MaxCombo}x) [{l_State}]");
+                        l_ResSB.AppendLine($"<color={l_RankColor}>{l_Prefix}</color> <b>{l_R.Name}</b> [{l_Grade}] {l_R.Accuracy:F1}%  {l_R.FinalScore:N0}{l_Delta} ({l_R.MaxCombo}x){l_ComboTag} [{l_State}]");
                     }
                     m_ResultsText.SetText(l_ResSB.ToString());
                 }
@@ -103,12 +108,17 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     else
                     {
                         var l_ResSB = new StringBuilder();
+                        int l_TopScore = l_Finished[0].LiveScore;
                         for (int l_I = 0; l_I < l_Finished.Count; ++l_I)
                         {
                             var l_M = l_Finished[l_I];
                             var l_Grade = GetRankLabel(l_M.LiveAccuracy);
+                            var l_RankColor = l_I == 0 ? "#FFD700" : (l_I == 1 ? "#E0E0E0" : (l_I == 2 ? "#CD7F32" : "#AAAAAA"));
+                            var l_Prefix = l_I == 0 ? "★ #1" : $"#{l_I + 1}";
+                            var l_Delta = (l_I > 0 && l_TopScore > l_M.LiveScore) ? $" <color=#FF9966>(-{l_TopScore - l_M.LiveScore:N0})</color>" : "";
+                            var l_ComboTag = l_M.Failed ? "" : (l_M.FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{l_M.LiveMisses}m</color>");
                             var l_State = l_M.Failed ? "<color=#FF5555>FAIL</color>" : (l_M.Finished ? "<color=#55FF55>CLEAR</color>" : "<color=#55CCFF>LIVE</color>");
-                            l_ResSB.AppendLine($"#{l_I + 1} <b>{l_M.Name}</b>  [{l_Grade}] {l_M.LiveAccuracy:F1}%  {l_M.LiveScore} ({l_M.LiveCombo}x) [{l_State}]");
+                            l_ResSB.AppendLine($"<color={l_RankColor}>{l_Prefix}</color> <b>{l_M.Name}</b> [{l_Grade}] {l_M.LiveAccuracy:F1}%  {l_M.LiveScore:N0}{l_Delta} ({l_M.LiveCombo}x){l_ComboTag} [{l_State}]");
                         }
                         m_ResultsText.SetText(l_ResSB.ToString());
                     }

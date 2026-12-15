@@ -37,6 +37,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public Renderer LeftPalmRenderer;
             public Renderer RightPalmRenderer;
             public Renderer PlatformRenderer;
+            public Material LeftBladeMat;
+            public Material RightBladeMat;
+            public Material LeftTrailMat;
+            public Material RightTrailMat;
+            public TrailRenderer LeftTrail;
+            public TrailRenderer RightTrail;
 
             public Vector3 TargetHeadPos = new Vector3(0f, 1.6f, 0f);
             public Quaternion TargetHeadRot = Quaternion.identity;
@@ -67,6 +73,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private Material m_HandleMaterial;
 
         private ulong m_LastPublishedLobbyId;
+        private string m_LastPublishedSkinSignature;
         private bool m_IsPlaying;
         private float m_LastSendTime;
 
@@ -79,6 +86,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             m_LobbyManager.OnAvatarPoseReceived += HandleAvatarPoseReceived;
             m_LobbyManager.OnStateChanged += OnLobbyStateChanged;
+            m_LobbyManager.OnScoreChanged += RefreshAvatarTagsOnly;
 
             m_PumpObject = new GameObject("BSPlus_SteamMultiplayer_AvatarPump");
             GameObject.DontDestroyOnLoad(m_PumpObject);
@@ -90,6 +98,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             m_LobbyManager.OnAvatarPoseReceived -= HandleAvatarPoseReceived;
             m_LobbyManager.OnStateChanged -= OnLobbyStateChanged;
+            m_LobbyManager.OnScoreChanged -= RefreshAvatarTagsOnly;
             ClearAvatars();
 
             if (m_PumpObject != null)
@@ -164,19 +173,22 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (!m_LobbyManager.IsInLobby)
             {
                 m_LastPublishedLobbyId = 0;
+                m_LastPublishedSkinSignature = null;
                 return;
             }
 
             var l_LobbyId = m_LobbyManager.LobbyId.m_SteamID;
-            if (!p_Force && m_LastPublishedLobbyId == l_LobbyId)
+            var l_Skin = TryReadLocalAvatarSkin();
+            if (l_Skin == null)
                 return;
 
-            var l_Skin = TryReadLocalAvatarSkin();
-            if (l_Skin != null)
-            {
-                m_LastPublishedLobbyId = l_LobbyId;
-                m_LobbyManager.PublishLocalAvatarSkin(l_Skin);
-            }
+            string l_Sig = $"{l_LobbyId}:{JsonConvert.SerializeObject(l_Skin)}";
+            if (!p_Force && m_LastPublishedLobbyId == l_LobbyId && m_LastPublishedSkinSignature == l_Sig)
+                return;
+
+            m_LastPublishedLobbyId = l_LobbyId;
+            m_LastPublishedSkinSignature = l_Sig;
+            m_LobbyManager.PublishLocalAvatarSkin(l_Skin);
         }
 
         private AvatarPartsModel EnsureAvatarPartsModel()
@@ -209,21 +221,26 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private AvatarSkinPacket TryReadLocalAvatarSkin()
         {
+            AvatarSkinPacket l_Packet = null;
             try
             {
                 var l_Visual = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
                     .FirstOrDefault(x => x != null && x._avatarData != null);
 
                 if (l_Visual != null && l_Visual._avatarData != null)
-                    return AvatarSkinPacket.FromAvatarData(l_Visual._avatarData);
-
-                var l_SavePath = Path.Combine(Application.persistentDataPath, AvatarDataModel.kAvatarDataFileName);
-                if (File.Exists(l_SavePath))
                 {
-                    var l_Json = File.ReadAllText(l_SavePath);
-                    var l_Save = JsonConvert.DeserializeObject<AvatarSaveData>(l_Json);
-                    if (l_Save != null)
-                        return AvatarSkinPacket.FromSaveData(l_Save);
+                    l_Packet = AvatarSkinPacket.FromAvatarData(l_Visual._avatarData);
+                }
+                else
+                {
+                    var l_SavePath = Path.Combine(Application.persistentDataPath, AvatarDataModel.kAvatarDataFileName);
+                    if (File.Exists(l_SavePath))
+                    {
+                        var l_Json = File.ReadAllText(l_SavePath);
+                        var l_Save = JsonConvert.DeserializeObject<AvatarSaveData>(l_Json);
+                        if (l_Save != null)
+                            l_Packet = AvatarSkinPacket.FromSaveData(l_Save);
+                    }
                 }
             }
             catch (Exception l_Ex)
@@ -231,7 +248,23 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 Logger.Instance?.Warning($"[AvatarSyncManager.TryReadLocalAvatarSkin] {l_Ex.Message}");
             }
 
-            return null;
+            if (l_Packet == null)
+                l_Packet = new AvatarSkinPacket();
+
+            try
+            {
+                var l_PlayerData = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault()?.playerData;
+                var l_ColorScheme = (l_PlayerData != null && l_PlayerData.colorSchemesSettings != null && l_PlayerData.colorSchemesSettings.overrideDefaultColors)
+                    ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme()
+                    : null;
+                var l_Left = l_ColorScheme != null ? l_ColorScheme.saberAColor : new Color(1.0f, 0.18f, 0.22f, 1f);
+                var l_Right = l_ColorScheme != null ? l_ColorScheme.saberBColor : new Color(0.15f, 0.55f, 1.0f, 1f);
+                l_Packet.leftSaberColor = AvatarSkinPacket.ToArr(l_Left);
+                l_Packet.rightSaberColor = AvatarSkinPacket.ToArr(l_Right);
+            }
+            catch { }
+
+            return l_Packet;
         }
 
         private void EnsureMaterials()
@@ -254,9 +287,25 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private Material CreateMat(Color p_Color)
         {
             var l_Mat = m_UnlitShader != null ? new Material(m_UnlitShader) : new Material(Shader.Find("Standard"));
-            l_Mat.color = p_Color;
-            if (l_Mat.HasProperty("_BaseColor"))
-                l_Mat.SetColor("_BaseColor", p_Color);
+            SetMatColor(l_Mat, p_Color);
+            return l_Mat;
+        }
+
+        private static void SetMatColor(Material p_Mat, Color p_Color)
+        {
+            if (p_Mat == null)
+                return;
+
+            p_Mat.color = p_Color;
+            if (p_Mat.HasProperty("_BaseColor"))
+                p_Mat.SetColor("_BaseColor", p_Color);
+        }
+
+        private Material CreateTrailMat(Color p_Color)
+        {
+            var l_Shader = Shader.Find("Sprites/Default") ?? m_UnlitShader ?? Shader.Find("Standard");
+            var l_Mat = new Material(l_Shader);
+            SetMatColor(l_Mat, p_Color);
             return l_Mat;
         }
 
@@ -305,6 +354,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 PlatformRenderer = null
             };
 
+            var l_LeftColor = AvatarSkinPacket.ToColor(l_Skin?.leftSaberColor, new Color(1.0f, 0.18f, 0.22f, 1f));
+            var l_RightColor = AvatarSkinPacket.ToColor(l_Skin?.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
+            l_Avatar.LeftBladeMat = CreateMat(l_LeftColor);
+            l_Avatar.RightBladeMat = CreateMat(l_RightColor);
+            l_Avatar.LeftTrailMat = CreateTrailMat(l_LeftColor);
+            l_Avatar.RightTrailMat = CreateTrailMat(l_RightColor);
+
             // Try cloning native Beat Saber BeatAvatarVisualController if loaded in scene/resources
             var l_PartsModel = EnsureAvatarPartsModel();
             var l_TemplateVisual = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
@@ -335,8 +391,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
                 if (l_Avatar.BeatPose != null && l_Avatar.BeatPose._leftHandTransform != null && l_Avatar.BeatPose._rightHandTransform != null)
                 {
-                    AttachSaberOnly("LeftSaber", l_Avatar.BeatPose._leftHandTransform, m_RedSaberMaterial);
-                    AttachSaberOnly("RightSaber", l_Avatar.BeatPose._rightHandTransform, m_BlueSaberMaterial);
+                    l_Avatar.LeftTrail = AttachSaberOnly("LeftSaber", l_Avatar.BeatPose._leftHandTransform, l_Avatar.LeftBladeMat, l_Avatar.LeftTrailMat, l_LeftColor);
+                    l_Avatar.RightTrail = AttachSaberOnly("RightSaber", l_Avatar.BeatPose._rightHandTransform, l_Avatar.RightBladeMat, l_Avatar.RightTrailMat, l_RightColor);
                     l_Avatar.Head = l_Avatar.BeatPose._headTransform;
                     l_Avatar.LeftHand = l_Avatar.BeatPose._leftHandTransform;
                     l_Avatar.RightHand = l_Avatar.BeatPose._rightHandTransform;
@@ -367,10 +423,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 l_Torso.transform.localPosition = new Vector3(0f, 1.1f, 0f);
                 l_Torso.transform.localScale = new Vector3(0.28f, 0.32f, 0.18f);
 
-                var l_Left = CreateHandWithSaber("LeftHand", l_Root.transform, CreateMat(l_HandColor), m_RedSaberMaterial, out var l_LeftPalm);
+                var l_Left = CreateHandWithSaber("LeftHand", l_Root.transform, CreateMat(l_HandColor), l_Avatar.LeftBladeMat, l_Avatar.LeftTrailMat, l_LeftColor, out var l_LeftPalm, out var l_LeftTrail);
                 l_Left.transform.localPosition = new Vector3(-0.25f, 1.0f, 0.35f);
 
-                var l_Right = CreateHandWithSaber("RightHand", l_Root.transform, CreateMat(l_HandColor), m_BlueSaberMaterial, out var l_RightPalm);
+                var l_Right = CreateHandWithSaber("RightHand", l_Root.transform, CreateMat(l_HandColor), l_Avatar.RightBladeMat, l_Avatar.RightTrailMat, l_RightColor, out var l_RightPalm, out var l_RightTrail);
                 l_Right.transform.localPosition = new Vector3(0.25f, 1.0f, 0.35f);
 
                 l_Avatar.Head = l_Head.transform;
@@ -382,6 +438,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 l_Avatar.TorsoRenderer = l_Torso.GetComponent<Renderer>();
                 l_Avatar.LeftPalmRenderer = l_LeftPalm;
                 l_Avatar.RightPalmRenderer = l_RightPalm;
+                l_Avatar.LeftTrail = l_LeftTrail;
+                l_Avatar.RightTrail = l_RightTrail;
             }
 
             // Floating nametag above avatar using Beat Saber Teko font
@@ -392,7 +450,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             var l_Font = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(t => t.name == "Teko-Medium SDF");
             if (l_Font != null)
                 l_TMP.font = l_Font;
-            l_TMP.text = p_Member.Name;
+            l_TMP.text = FormatNameTag(p_Member);
             l_TMP.fontSize = 2.6f;
             l_TMP.alignment = TextAlignmentOptions.Center;
             l_TMP.color = Color.white;
@@ -401,7 +459,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             return l_Avatar;
         }
 
-        private GameObject CreateHandWithSaber(string p_Name, Transform p_Parent, Material p_HandMat, Material p_BladeMat, out Renderer p_PalmRenderer)
+        private GameObject CreateHandWithSaber(string p_Name, Transform p_Parent, Material p_HandMat, Material p_BladeMat, Material p_TrailMat, Color p_TrailColor, out Renderer p_PalmRenderer, out TrailRenderer p_Trail)
         {
             var l_Hand = new GameObject(p_Name);
             l_Hand.transform.SetParent(p_Parent, false);
@@ -410,11 +468,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_Palm.transform.localScale = new Vector3(0.11f, 0.11f, 0.11f);
             p_PalmRenderer = l_Palm.GetComponent<Renderer>();
 
-            AttachSaberOnly("Saber", l_Hand.transform, p_BladeMat);
+            p_Trail = AttachSaberOnly("Saber", l_Hand.transform, p_BladeMat, p_TrailMat, p_TrailColor);
             return l_Hand;
         }
 
-        private void AttachSaberOnly(string p_Name, Transform p_Parent, Material p_BladeMat)
+        private TrailRenderer AttachSaberOnly(string p_Name, Transform p_Parent, Material p_BladeMat, Material p_TrailMat, Color p_TrailColor)
         {
             var l_Saber = new GameObject(p_Name);
             l_Saber.transform.SetParent(p_Parent, false);
@@ -428,6 +486,20 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_Blade.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             l_Blade.transform.localPosition = new Vector3(0f, 0f, 0.58f);
             l_Blade.transform.localScale = new Vector3(0.024f, 0.45f, 0.024f);
+
+            var l_Tip = new GameObject("TrailTip");
+            l_Tip.transform.SetParent(l_Saber.transform, false);
+            l_Tip.transform.localPosition = new Vector3(0f, 0f, 0.88f);
+
+            var l_Trail = l_Tip.AddComponent<TrailRenderer>();
+            l_Trail.time = 0.14f;
+            l_Trail.startWidth = 0.08f;
+            l_Trail.endWidth = 0.0f;
+            l_Trail.minVertexDistance = 0.02f;
+            l_Trail.sharedMaterial = p_TrailMat;
+            l_Trail.startColor = new Color(p_TrailColor.r, p_TrailColor.g, p_TrailColor.b, 0.55f);
+            l_Trail.endColor = new Color(p_TrailColor.r, p_TrailColor.g, p_TrailColor.b, 0f);
+            return l_Trail;
         }
 
         private static GameObject CreatePart(string p_Name, PrimitiveType p_Type, Transform p_Parent, Material p_Material)
@@ -451,10 +523,53 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             foreach (var l_Kv in m_Avatars)
             {
+                if (l_Kv.Value.LeftBladeMat != null) GameObject.Destroy(l_Kv.Value.LeftBladeMat);
+                if (l_Kv.Value.RightBladeMat != null) GameObject.Destroy(l_Kv.Value.RightBladeMat);
+                if (l_Kv.Value.LeftTrailMat != null) GameObject.Destroy(l_Kv.Value.LeftTrailMat);
+                if (l_Kv.Value.RightTrailMat != null) GameObject.Destroy(l_Kv.Value.RightTrailMat);
                 if (l_Kv.Value.Root != null)
                     GameObject.Destroy(l_Kv.Value.Root);
             }
             m_Avatars.Clear();
+        }
+
+        private static string FormatNameTag(LobbyMemberState p_Member)
+        {
+            if (CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu)
+            {
+                var l_Tag = p_Member.InGame
+                    ? "<color=#55CCFF>[IN GAME]</color>"
+                    : (p_Member.IsReady ? "<color=#55FF55>[READY]</color>" : "<color=#FFAA00>[WAIT]</color>");
+                return $"{p_Member.Name}\n<size=75%>{l_Tag}</size>";
+            }
+
+            string l_Grade = p_Member.LiveAccuracy >= 90f ? "SS"
+                : p_Member.LiveAccuracy >= 80f ? "S"
+                : p_Member.LiveAccuracy >= 65f ? "A"
+                : p_Member.LiveAccuracy >= 50f ? "B"
+                : p_Member.LiveAccuracy >= 35f ? "C"
+                : p_Member.LiveAccuracy >= 20f ? "D" : "E";
+            string l_ComboTag = p_Member.Failed ? "<color=#FF5555>FAIL</color>" : (p_Member.FullCombo ? "<color=#55FF55>FC</color>" : $"{p_Member.LiveMisses}m");
+            return $"{p_Member.Name}\n<size=75%>[{l_Grade}] {p_Member.LiveAccuracy:F1}% | {p_Member.LiveScore:N0} ({l_ComboTag})</size>";
+        }
+
+        private void RefreshAvatarTagsOnly()
+        {
+            if (!m_IsPlaying || m_Avatars.Count == 0)
+                return;
+
+            var l_Snapshot = m_LobbyManager.GetMembersSnapshot();
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                foreach (var l_Member in l_Snapshot)
+                {
+                    if (!m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Avatar))
+                        continue;
+
+                    if (l_Avatar.NameTag != null)
+                        l_Avatar.NameTag.text = FormatNameTag(l_Member);
+                }
+            });
         }
 
         private void RefreshAvatarTagsAndSkins()
@@ -471,13 +586,27 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         continue;
 
                     if (l_Avatar.NameTag != null)
-                    {
-                        var l_Status = l_Member.Failed ? " [FAIL]" : "";
-                        l_Avatar.NameTag.text = $"{l_Member.Name}\n<size=75%>{l_Member.LiveAccuracy:F1}% | {l_Member.LiveScore}{l_Status}</size>";
-                    }
+                        l_Avatar.NameTag.text = FormatNameTag(l_Member);
 
                     if (l_Member.AvatarSkin != null)
                     {
+                        var l_LeftColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.leftSaberColor, new Color(1.0f, 0.18f, 0.22f, 1f));
+                        var l_RightColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
+                        SetMatColor(l_Avatar.LeftBladeMat, l_LeftColor);
+                        SetMatColor(l_Avatar.RightBladeMat, l_RightColor);
+                        SetMatColor(l_Avatar.LeftTrailMat, l_LeftColor);
+                        SetMatColor(l_Avatar.RightTrailMat, l_RightColor);
+                        if (l_Avatar.LeftTrail != null)
+                        {
+                            l_Avatar.LeftTrail.startColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0.55f);
+                            l_Avatar.LeftTrail.endColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0f);
+                        }
+                        if (l_Avatar.RightTrail != null)
+                        {
+                            l_Avatar.RightTrail.startColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0.55f);
+                            l_Avatar.RightTrail.endColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0f);
+                        }
+
                         if (l_Avatar.BeatVisual != null)
                         {
                             try { l_Avatar.BeatVisual.UpdateAvatarVisual(l_Member.AvatarSkin.ToAvatarData()); }
@@ -486,17 +615,17 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         else
                         {
                             if (l_Avatar.HeadRenderer != null)
-                                l_Avatar.HeadRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.headTopPrimaryColor, l_Avatar.HeadRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.HeadRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.headTopPrimaryColor, l_Avatar.HeadRenderer.sharedMaterial.color));
                             if (l_Avatar.VisorRenderer != null)
-                                l_Avatar.VisorRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.glassesColor, l_Avatar.VisorRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.VisorRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.glassesColor, l_Avatar.VisorRenderer.sharedMaterial.color));
                             if (l_Avatar.TorsoRenderer != null)
-                                l_Avatar.TorsoRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.clothesPrimaryColor, l_Avatar.TorsoRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.TorsoRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.clothesPrimaryColor, l_Avatar.TorsoRenderer.sharedMaterial.color));
                             if (l_Avatar.LeftPalmRenderer != null)
-                                l_Avatar.LeftPalmRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.handsColor, l_Avatar.LeftPalmRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.LeftPalmRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.handsColor, l_Avatar.LeftPalmRenderer.sharedMaterial.color));
                             if (l_Avatar.RightPalmRenderer != null)
-                                l_Avatar.RightPalmRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.handsColor, l_Avatar.RightPalmRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.RightPalmRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.handsColor, l_Avatar.RightPalmRenderer.sharedMaterial.color));
                             if (l_Avatar.PlatformRenderer != null)
-                                l_Avatar.PlatformRenderer.sharedMaterial.color = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.clothesSecondaryColor, l_Avatar.PlatformRenderer.sharedMaterial.color);
+                                SetMatColor(l_Avatar.PlatformRenderer.sharedMaterial, AvatarSkinPacket.ToColor(l_Member.AvatarSkin.clothesSecondaryColor, l_Avatar.PlatformRenderer.sharedMaterial.color));
                         }
                     }
                 }

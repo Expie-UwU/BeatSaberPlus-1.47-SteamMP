@@ -16,13 +16,21 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private RelativeScoreAndImmediateRankCounter m_RelativeScoreCounter;
         private ComboController m_ComboController;
         private GameEnergyCounter m_GameEnergyCounter;
+        private BeatmapObjectManager m_BeatmapObjectManager;
 
         private int m_CurrentScore;
         private int m_CurrentCombo;
         private float m_CurrentAccuracy = 100f;
+        private int m_CurrentMisses;
+        private bool m_CurrentFullCombo = true;
         private bool m_CurrentFailed;
+        private bool m_ScoreDirty;
         private float m_LastSentTime;
         private Coroutine m_HookCoroutine;
+        private Coroutine m_ScoreFlushCoroutine;
+        private Coroutine m_BarrierCoroutine;
+        private long m_PendingMatchId;
+        private Action m_PendingLaunchAction;
         private bool m_WasInCoopMatch;
 
         internal static bool IsLaunchingFromSync { get; private set; }
@@ -45,6 +53,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         public void Initialize()
         {
             m_LobbyManager.OnStartSongReceived += HandleStartSong;
+            m_LobbyManager.OnLaunchGoReceived += HandleLaunchGo;
             CP_SDK_BS.Game.Logic.OnLevelStarted += OnLevelStarted;
             CP_SDK_BS.Game.Logic.OnLevelEnded += OnLevelEnded;
         }
@@ -52,6 +61,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         public void Shutdown()
         {
             m_LobbyManager.OnStartSongReceived -= HandleStartSong;
+            m_LobbyManager.OnLaunchGoReceived -= HandleLaunchGo;
             CP_SDK_BS.Game.Logic.OnLevelStarted -= OnLevelStarted;
             CP_SDK_BS.Game.Logic.OnLevelEnded -= OnLevelEnded;
             UnhookGameplay();
@@ -90,22 +100,21 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     {
                         CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                         {
-                            try
-                            {
-                                IsLaunchingFromSync = true;
-                                CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
-                                CP_SDK_BS.Game.Levels.StartBeatmapLevel(
-                                    level: l_LoadedLevel ?? l_Level,
-                                    characteristic: l_CharSO,
-                                    difficulty: l_Difficulty,
-                                    beatmapLevelData: l_LevelData,
-                                    gameplayModifiers: p_Packet.Modifiers?.ToGameplayModifiers()
-                                );
-                            }
-                            finally
-                            {
-                                IsLaunchingFromSync = false;
-                            }
+                            long l_MatchId = p_Packet.StartTimestampUtcMs;
+                            m_PendingMatchId = l_MatchId;
+                            m_PendingLaunchAction = () => ExecuteStartBeatmapLevel(
+                                l_LoadedLevel ?? l_Level,
+                                l_CharSO,
+                                l_Difficulty,
+                                l_LevelData,
+                                p_Packet.Modifiers?.ToGameplayModifiers()
+                            );
+
+                            if (m_BarrierCoroutine != null)
+                                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
+                            m_BarrierCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_LaunchBarrierFallback(l_MatchId));
+
+                            m_LobbyManager.NotifyMapLoaded(l_MatchId);
                         });
                     });
                 }
@@ -118,6 +127,87 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             });
         }
 
+        private void HandleLaunchGo(long p_MatchId)
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => TryExecutePendingLaunch(p_MatchId));
+        }
+
+        private IEnumerator Coroutine_LaunchBarrierFallback(long p_MatchId)
+        {
+            yield return new WaitForSecondsRealtime(3.5f);
+            TryExecutePendingLaunch(p_MatchId);
+        }
+
+        private void TryExecutePendingLaunch(long p_MatchId)
+        {
+            if (m_PendingLaunchAction == null || m_PendingMatchId != p_MatchId)
+                return;
+
+            var l_Action = m_PendingLaunchAction;
+            m_PendingLaunchAction = null;
+            m_PendingMatchId = 0;
+
+            if (m_BarrierCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
+                m_BarrierCoroutine = null;
+            }
+
+            l_Action.Invoke();
+        }
+
+        private void ExecuteStartBeatmapLevel(BeatmapLevel p_Level, BeatmapCharacteristicSO p_CharSO, BeatmapDifficulty p_Difficulty, IBeatmapLevelData p_LevelData, GameplayModifiers p_Modifiers)
+        {
+            try
+            {
+                IsLaunchingFromSync = true;
+                SteamMultiplayer.IsSelectingSongInSolo = false;
+                Patches.SoloPickerHelper.StopSongPreview();
+                Patches.SoloPickerHelper.RestoreDetailViewActionButton();
+
+                CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
+
+                var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                if (l_GameMFC != null
+                    && l_GameMFC._soloFreePlayFlowCoordinator != null
+                    && l_GameMFC._childFlowCoordinator == l_GameMFC._soloFreePlayFlowCoordinator)
+                {
+                    l_GameMFC.DismissFlowCoordinator(
+                        l_GameMFC._soloFreePlayFlowCoordinator,
+                        HMUI.ViewController.AnimationDirection.Horizontal,
+                        null,
+                        true
+                    );
+                }
+
+                var l_PlayerData = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault()?.playerData;
+                var l_ColorScheme = (l_PlayerData != null && l_PlayerData.colorSchemesSettings != null && l_PlayerData.colorSchemesSettings.overrideDefaultColors)
+                    ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme()
+                    : null;
+
+                CP_SDK_BS.Game.Levels.StartBeatmapLevel(
+                    level: p_Level,
+                    characteristic: p_CharSO,
+                    difficulty: p_Difficulty,
+                    beatmapLevelData: p_LevelData,
+                    overrideEnvironmentSettings: l_PlayerData?.overrideEnvironmentSettings,
+                    colorScheme: l_ColorScheme,
+                    gameplayModifiers: p_Modifiers,
+                    playerSettings: l_PlayerData?.playerSpecificSettings
+                );
+            }
+            catch (Exception l_Ex)
+            {
+                Logger.Instance?.Error("[GameplaySync.ExecuteStartBeatmapLevel] Error:");
+                Logger.Instance?.Error(l_Ex);
+                OnLaunchError?.Invoke(l_Ex.Message);
+            }
+            finally
+            {
+                IsLaunchingFromSync = false;
+            }
+        }
+
         private void OnLevelStarted(CP_SDK_BS.Game.LevelData p_LevelData)
         {
             if (!m_LobbyManager.IsInLobby)
@@ -127,15 +217,21 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_CurrentScore = 0;
             m_CurrentCombo = 0;
             m_CurrentAccuracy = 100f;
+            m_CurrentMisses = 0;
+            m_CurrentFullCombo = true;
             m_CurrentFailed = false;
+            m_ScoreDirty = false;
             m_LastSentTime = 0f;
 
             m_LobbyManager.SetInGame(true);
 
             if (m_HookCoroutine != null)
                 CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
+            if (m_ScoreFlushCoroutine != null)
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_ScoreFlushCoroutine);
 
             m_HookCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_HookGameplayControllers());
+            m_ScoreFlushCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_ScoreFlushLoop());
         }
 
         private void OnLevelEnded(CP_SDK_BS.Game.LevelCompletionData p_Completion)
@@ -150,12 +246,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (p_Completion?.Results == null)
                 return;
 
-            var l_Score = p_Completion.Results.score.multiplied;
+            var l_Res = p_Completion.Results;
+            var l_Score = l_Res.score.modified > 0 ? l_Res.score.modified : l_Res.score.multiplied;
             var l_MaxScore = Math.Max(1, p_Completion.MaxMultipliedScore);
-            var l_Acc = (float)Math.Round(100.0f * CP_SDK_BS.Game.Levels.GetAccuracy(l_MaxScore, l_Score), 2);
-            var l_Cleared = p_Completion.Results.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
+            var l_Acc = (float)Math.Round(100.0f * CP_SDK_BS.Game.Levels.GetAccuracy(l_MaxScore, l_Res.score.multiplied), 2);
+            var l_Misses = l_Res.missedCutsCount + l_Res.badCutsCount;
+            var l_FullCombo = l_Res.fullCombo;
+            var l_Cleared = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
 
-            m_LobbyManager.NotifySongFinished(l_Score, p_Completion.Results.maxCombo, l_Acc, l_Cleared);
+            m_LobbyManager.NotifySongFinished(l_Score, l_Res.maxCombo, l_Acc, l_Misses, l_FullCombo, l_Cleared);
         }
 
         private IEnumerator Coroutine_HookGameplayControllers()
@@ -184,6 +283,28 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_GameEnergyCounter != null)
                 m_GameEnergyCounter.gameEnergyDidReach0Event += OnGameEnergyReached0;
+
+            if (m_ScoreController != null && m_ScoreController._beatmapObjectManager != null)
+            {
+                m_BeatmapObjectManager = m_ScoreController._beatmapObjectManager;
+                m_BeatmapObjectManager.noteWasCutEvent += OnNoteWasCut;
+                m_BeatmapObjectManager.noteWasMissedEvent += OnNoteWasMissed;
+            }
+        }
+
+        private IEnumerator Coroutine_ScoreFlushLoop()
+        {
+            var l_Wait = new WaitForSecondsRealtime(0.15f);
+            while (true)
+            {
+                yield return l_Wait;
+                if (m_ScoreDirty)
+                {
+                    m_ScoreDirty = false;
+                    m_LastSentTime = Time.realtimeSinceStartup;
+                    m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentMisses, m_CurrentFullCombo, m_CurrentFailed);
+                }
+            }
         }
 
         private void UnhookGameplay()
@@ -192,6 +313,19 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             {
                 CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
                 m_HookCoroutine = null;
+            }
+
+            if (m_ScoreFlushCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_ScoreFlushCoroutine);
+                m_ScoreFlushCoroutine = null;
+            }
+
+            if (m_BeatmapObjectManager != null)
+            {
+                m_BeatmapObjectManager.noteWasCutEvent -= OnNoteWasCut;
+                m_BeatmapObjectManager.noteWasMissedEvent -= OnNoteWasMissed;
+                m_BeatmapObjectManager = null;
             }
 
             if (m_ScoreController != null)
@@ -226,18 +360,45 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
 
             m_CurrentFailed = true;
+            m_ScoreDirty = false;
             m_LastSentTime = Time.realtimeSinceStartup;
-            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, true);
+            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentMisses, m_CurrentFullCombo, true);
+        }
+
+        private void OnNoteWasCut(NoteController p_NoteController, in NoteCutInfo p_NoteCutInfo)
+        {
+            if (p_NoteCutInfo.noteData.scoringType == NoteData.ScoringType.Ignore
+                || p_NoteCutInfo.failReason == NoteCutInfo.FailReason.None
+                || p_NoteCutInfo.noteData.colorType == ColorType.None)
+                return;
+
+            m_CurrentMisses++;
+            m_CurrentFullCombo = false;
+            TryBroadcastScore();
+        }
+
+        private void OnNoteWasMissed(NoteController p_Note)
+        {
+            if (p_Note.noteData.scoringType == NoteData.ScoringType.Ignore
+                || p_Note.noteData.colorType == ColorType.None)
+                return;
+
+            m_CurrentMisses++;
+            m_CurrentFullCombo = false;
+            TryBroadcastScore();
         }
 
         private void OnScoreDidChange(int p_MultipliedScore, int p_ModifiedScore)
         {
-            m_CurrentScore = p_MultipliedScore;
+            m_CurrentScore = p_ModifiedScore;
             TryBroadcastScore();
         }
 
         private void OnComboDidChange(int p_Combo)
         {
+            if (p_Combo < m_CurrentCombo)
+                m_CurrentFullCombo = false;
+
             m_CurrentCombo = p_Combo;
             TryBroadcastScore();
         }
@@ -251,11 +412,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void TryBroadcastScore()
         {
-            if (Time.realtimeSinceStartup - m_LastSentTime < 0.2f)
+            if (Time.realtimeSinceStartup - m_LastSentTime < 0.15f)
+            {
+                m_ScoreDirty = true;
                 return;
+            }
 
+            m_ScoreDirty = false;
             m_LastSentTime = Time.realtimeSinceStartup;
-            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentFailed);
+            m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentMisses, m_CurrentFullCombo, m_CurrentFailed);
         }
     }
 }
