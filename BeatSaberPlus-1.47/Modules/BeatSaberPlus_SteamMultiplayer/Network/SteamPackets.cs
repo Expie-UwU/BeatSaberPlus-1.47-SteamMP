@@ -17,7 +17,15 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         Ping = 8,
         Countdown = 9,
         MapLoaded = 10,
-        LaunchGo = 11
+        LaunchGo = 11,
+        StartRequest = 12
+    }
+
+    internal class StartRequestPacket
+    {
+        public string SenderName { get; set; }
+        public string LevelId { get; set; }
+        public string SongName { get; set; }
     }
 
     internal class PacketEnvelope

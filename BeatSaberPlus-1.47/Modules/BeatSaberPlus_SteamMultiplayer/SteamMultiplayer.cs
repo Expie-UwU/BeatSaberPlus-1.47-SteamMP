@@ -43,10 +43,12 @@ namespace ChatPlexMod_SteamMultiplayer
         private CP_SDK.UI.Components.CFloatingPanel m_BannerPanel;
         private TopBannerView m_BannerView;
         private float m_LastMenuScoreRefreshTime;
+        private string m_SpectateTargetName;
 
         private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
         {
             private CP_SDK.XUI.XUIText m_Text;
+            private string m_SpectatingName;
 
             protected override void OnViewCreation()
             {
@@ -60,8 +62,24 @@ namespace ChatPlexMod_SteamMultiplayer
                 .BuildUI(transform);
             }
 
+            public void SetSpectating(string p_TargetName)
+            {
+                m_SpectatingName = p_TargetName;
+                if (!string.IsNullOrEmpty(p_TargetName))
+                {
+                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    {
+                        if (m_Text != null && m_Text.Element != null)
+                            m_Text.SetText($"<size=52%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color></size>");
+                    });
+                }
+            }
+
             public void SetRank(int p_Rank, int p_Total, int p_Delta, bool p_HasDelta, bool p_FullCombo)
             {
+                if (!string.IsNullOrEmpty(m_SpectatingName))
+                    return;
+
                 CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                 {
                     if (m_Text != null && m_Text.Element != null)
@@ -119,6 +137,7 @@ namespace ChatPlexMod_SteamMultiplayer
             Transport.OnPacketReceived += LobbyManager.HandlePacket;
             LobbyManager.OnStateChanged += OnLobbyStateChanged;
             LobbyManager.OnScoreChanged += OnLobbyScoreChanged;
+            LobbyManager.OnStartRequested += OnStartRequested;
             GameplaySync.OnLaunchError += OnLaunchError;
             CP_SDK.ChatPlexSDK.OnGenericSceneChange += OnGenericSceneChange;
             CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += OnMenuSceneLoaded;
@@ -157,6 +176,7 @@ namespace ChatPlexMod_SteamMultiplayer
             {
                 LobbyManager.OnStateChanged -= OnLobbyStateChanged;
                 LobbyManager.OnScoreChanged -= OnLobbyScoreChanged;
+                LobbyManager.OnStartRequested -= OnStartRequested;
                 LobbyManager.Shutdown();
                 LobbyManager = null;
             }
@@ -232,8 +252,68 @@ namespace ChatPlexMod_SteamMultiplayer
             });
         }
 
+        private void OnStartRequested(string p_SenderName, string p_SongName)
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                    return;
+
+                bool l_LobbyAlreadyVisible = !IsSelectingSongInSolo
+                    && m_LobbyView != null
+                    && m_LobbyView
+                    && m_LobbyView.isActiveAndEnabled;
+
+                if (l_LobbyAlreadyVisible)
+                {
+                    m_LobbyView.ShowStartRequestModal(p_SenderName, p_SongName);
+                    return;
+                }
+
+                IsSelectingSongInSolo = false;
+                PresentLobby(() => m_LobbyView?.ShowStartRequestModal(p_SenderName, p_SongName));
+            });
+        }
+
+        internal void RefreshAvatarMenuVisibility()
+        {
+            bool l_Show = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
+                && !IsSelectingSongInSolo
+                && LobbyManager != null
+                && LobbyManager.IsInLobby
+                && m_LobbyView != null
+                && m_LobbyView
+                && m_LobbyView.isActiveAndEnabled;
+
+            AvatarSync?.SetMenuLobbyVisible(l_Show);
+        }
+
+        internal void SetSpectatingState(bool p_Spectating, string p_TargetName, Vector3 p_SpecOrigin, Quaternion p_SpecRot)
+        {
+            m_SpectateTargetName = p_Spectating ? p_TargetName : null;
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (m_HudRoot != null)
+                {
+                    m_HudRoot.position = p_Spectating ? p_SpecOrigin : Vector3.zero;
+                    m_HudRoot.rotation = p_Spectating ? p_SpecRot : Quaternion.identity;
+                }
+
+                if (m_RankRoot != null)
+                {
+                    m_RankRoot.position = p_Spectating ? p_SpecOrigin : Vector3.zero;
+                    m_RankRoot.rotation = p_Spectating ? p_SpecRot : Quaternion.identity;
+                }
+
+                m_RankView?.SetSpectating(m_SpectateTargetName);
+                if (!p_Spectating)
+                    RefreshUnderTrackRank();
+            });
+        }
+
         private void OnGenericSceneChange(CP_SDK.EGenericScene p_Scene)
         {
+            RefreshAvatarMenuVisibility();
             AvatarSync?.OnSceneChanged(p_Scene);
             UpdateBanner();
 
@@ -243,7 +323,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 && GameplaySync != null
                 && GameplaySync.ConsumeReturnedFromCoopMatch())
             {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(PresentLobby);
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => PresentLobby());
             }
 
             if (m_HudRoot == null)
@@ -371,7 +451,7 @@ namespace ChatPlexMod_SteamMultiplayer
             EnsureInputModuleEnabled();
         }
 
-        internal void PresentLobby()
+        internal void PresentLobby(System.Action p_AfterPresented = null)
         {
             void ShowNow()
             {
@@ -385,7 +465,9 @@ namespace ChatPlexMod_SteamMultiplayer
                 if (l_Views.Item1 != null)
                     l_FC.ChangeViewControllers(l_Views.Item1, l_Views.Item2, l_Views.Item3);
                 UpdateBanner();
+                RefreshAvatarMenuVisibility();
                 EnsureInputModuleEnabled();
+                p_AfterPresented?.Invoke();
             }
 
             var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
@@ -401,6 +483,7 @@ namespace ChatPlexMod_SteamMultiplayer
         internal void OpenNativeSoloSongPicker()
         {
             IsSelectingSongInSolo = true;
+            RefreshAvatarMenuVisibility();
             UpdateBanner();
 
             void OpenSoloNow()

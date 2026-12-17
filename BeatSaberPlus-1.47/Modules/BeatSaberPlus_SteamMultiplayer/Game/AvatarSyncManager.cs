@@ -51,6 +51,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public Vector3 TargetRightPos = new Vector3(0.25f, 1.0f, 0.35f);
             public Quaternion TargetRightRot = Quaternion.identity;
             public bool HasPose;
+            public string AppliedSkinSignature;
+            public Color AppliedLeftColor = Color.clear;
+            public Color AppliedRightColor = Color.clear;
         }
 
         private class AvatarPump : MonoBehaviour
@@ -67,6 +70,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private VRController m_MenuLeftHand;
         private VRController m_MenuRightHand;
         private AvatarPartsModel m_CachedPartsModel;
+        private BeatAvatarVisualController m_CachedTemplateVisual;
         private Shader m_UnlitShader;
         private Material m_RedSaberMaterial;
         private Material m_BlueSaberMaterial;
@@ -75,7 +79,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private ulong m_LastPublishedLobbyId;
         private string m_LastPublishedSkinSignature;
         private bool m_IsPlaying;
+        private bool m_MenuLobbyVisible;
+        private bool m_SyncQueued;
         private float m_LastSendTime;
+
+        internal bool SuppressLocalPoseSend { get; set; }
+
+        public Transform GetAvatarRootTransform(ulong p_SteamId)
+            => m_Avatars.TryGetValue(p_SteamId, out var l_Avatar) && l_Avatar.Root != null
+                ? l_Avatar.Root.transform
+                : null;
 
         public AvatarSyncManager(SteamLobbyManager p_LobbyManager)
         {
@@ -108,25 +121,63 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
+        public void SetMenuLobbyVisible(bool p_Visible)
+        {
+            if (m_MenuLobbyVisible == p_Visible)
+                return;
+
+            m_MenuLobbyVisible = p_Visible;
+            ScheduleSyncAvatars();
+        }
+
+        private bool ShouldRenderAvatars()
+        {
+            if (!SMConfig.Instance.ShowAvatars || !m_LobbyManager.IsInLobby)
+                return false;
+
+            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
+            if (l_Scene == CP_SDK.EGenericScene.Playing)
+                return true;
+
+            if (l_Scene == CP_SDK.EGenericScene.Menu)
+                return m_MenuLobbyVisible;
+
+            return false;
+        }
+
         public void OnSceneChanged(CP_SDK.EGenericScene p_Scene)
         {
-            m_IsPlaying = (p_Scene == CP_SDK.EGenericScene.Playing || p_Scene == CP_SDK.EGenericScene.Menu)
-                && SMConfig.Instance.ShowAvatars
+            bool l_InSupportedScene = (p_Scene == CP_SDK.EGenericScene.Playing || p_Scene == CP_SDK.EGenericScene.Menu)
                 && m_LobbyManager.IsInLobby;
 
+            m_IsPlaying = l_InSupportedScene && SMConfig.Instance.ShowAvatars;
             m_PlayerTransforms = null;
             m_MenuLeftHand = null;
             m_MenuRightHand = null;
+            m_CachedTemplateVisual = null;
             m_LastSendTime = 0f;
 
-            if (!m_IsPlaying)
-            {
-                ClearAvatars();
+            // Always rebuild avatar roots cleanly across Menu <-> GameCore scene loads
+            ClearAvatars();
+
+            if (!l_InSupportedScene)
                 return;
-            }
 
             PublishLocalSkinIfNeeded(true);
-            SpawnLobbyAvatars();
+            SyncLobbyAvatars();
+        }
+
+        private void ScheduleSyncAvatars()
+        {
+            if (m_SyncQueued)
+                return;
+
+            m_SyncQueued = true;
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                m_SyncQueued = false;
+                SyncLobbyAvatars();
+            });
         }
 
         private void OnLobbyStateChanged()
@@ -134,38 +185,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             PublishLocalSkinIfNeeded(false);
 
             var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            bool l_ShouldShow = (l_Scene == CP_SDK.EGenericScene.Playing || l_Scene == CP_SDK.EGenericScene.Menu)
+            m_IsPlaying = (l_Scene == CP_SDK.EGenericScene.Playing || l_Scene == CP_SDK.EGenericScene.Menu)
                 && SMConfig.Instance.ShowAvatars
                 && m_LobbyManager.IsInLobby;
 
-            m_IsPlaying = l_ShouldShow;
-
-            if (!l_ShouldShow)
-            {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(ClearAvatars);
-                return;
-            }
-
-            if (SteamAPI.IsSteamRunning())
-            {
-                var l_LocalId = SteamUser.GetSteamID().m_SteamID;
-                var l_RemoteIds = m_LobbyManager.GetMembersSnapshot()
-                    .Where(m => m.SteamId.m_SteamID != l_LocalId)
-                    .Select(m => m.SteamId.m_SteamID)
-                    .OrderBy(id => id)
-                    .ToList();
-
-                bool l_Changed = l_RemoteIds.Count != m_Avatars.Count
-                    || l_RemoteIds.Any(id => !m_Avatars.ContainsKey(id));
-
-                if (l_Changed)
-                {
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(SpawnLobbyAvatars);
-                    return;
-                }
-            }
-
-            RefreshAvatarTagsAndSkins();
+            ScheduleSyncAvatars();
         }
 
         private void PublishLocalSkinIfNeeded(bool p_Force)
@@ -191,6 +215,19 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LobbyManager.PublishLocalAvatarSkin(l_Skin);
         }
 
+        private static bool IsRemoteAvatarObject(GameObject p_Obj)
+            => p_Obj != null && p_Obj.transform.root != null && p_Obj.transform.root.name.StartsWith("SteamAvatar_", StringComparison.Ordinal);
+
+        private BeatAvatarVisualController FindTemplateVisual()
+        {
+            if (m_CachedTemplateVisual != null && m_CachedTemplateVisual && !IsRemoteAvatarObject(m_CachedTemplateVisual.gameObject))
+                return m_CachedTemplateVisual;
+
+            m_CachedTemplateVisual = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
+                .FirstOrDefault(x => x != null && !IsRemoteAvatarObject(x.gameObject) && x.GetComponent<BeatAvatarPoseController>() != null);
+            return m_CachedTemplateVisual;
+        }
+
         private AvatarPartsModel EnsureAvatarPartsModel()
         {
             if (m_CachedPartsModel != null)
@@ -199,7 +236,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             try
             {
                 var l_Existing = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
-                    .FirstOrDefault(x => x != null && x._avatarPartsModel != null);
+                    .FirstOrDefault(x => x != null && !IsRemoteAvatarObject(x.gameObject) && x._avatarPartsModel != null);
                 if (l_Existing != null)
                 {
                     m_CachedPartsModel = l_Existing._avatarPartsModel;
@@ -325,34 +362,88 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             return l_Fallback;
         }
 
-        private void SpawnLobbyAvatars()
+        private void SyncLobbyAvatars()
         {
-            ClearAvatars();
-
-            if (!SteamAPI.IsSteamRunning())
+            if (!m_LobbyManager.IsInLobby || !SMConfig.Instance.ShowAvatars || !SteamAPI.IsSteamRunning())
+            {
+                ClearAvatars();
                 return;
+            }
 
-            EnsureMaterials();
+            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
+            if (l_Scene != CP_SDK.EGenericScene.Playing && l_Scene != CP_SDK.EGenericScene.Menu)
+            {
+                ClearAvatars();
+                return;
+            }
 
-            bool l_IsMenu = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu;
+            bool l_RenderVisible = ShouldRenderAvatars();
+            bool l_IsMenu = l_Scene == CP_SDK.EGenericScene.Menu;
+
+            if (l_RenderVisible)
+                EnsureMaterials();
+
             var l_LocalId = SteamUser.GetSteamID().m_SteamID;
             var l_Remotes = m_LobbyManager.GetMembersSnapshot()
                 .Where(m => m.SteamId.m_SteamID != l_LocalId)
                 .OrderBy(m => m.SteamId.m_SteamID)
                 .ToList();
 
+            var l_RemoteIdSet = new HashSet<ulong>(l_Remotes.Select(m => m.SteamId.m_SteamID));
+            var l_ToRemove = m_Avatars.Keys.Where(id => !l_RemoteIdSet.Contains(id)).ToList();
+            foreach (var l_Id in l_ToRemove)
+                DestroyAvatarEntry(l_Id);
+
             for (int l_I = 0; l_I < l_Remotes.Count; ++l_I)
             {
                 var l_Member = l_Remotes[l_I];
                 int l_Ring = l_I / 2;
                 float l_Side = (l_I % 2 == 0) ? -1f : 1f;
-                float l_X = l_IsMenu ? l_Side * (2.2f + l_Ring * 1.8f) : l_Side * (5.6f + l_Ring * 2.6f);
-                float l_Z = l_IsMenu ? (2.6f + l_Ring * 1.0f) : (8.4f + l_Ring * 2.0f);
+                // In Menu: stand neatly outside the 3 curved UI panels so avatars never block controls/text.
+                float l_X = l_IsMenu ? l_Side * (3.55f + l_Ring * 1.4f) : l_Side * (5.6f + l_Ring * 2.6f);
+                float l_Z = l_IsMenu ? (2.05f + l_Ring * 1.1f) : (8.4f + l_Ring * 2.0f);
+                var l_Pos = new Vector3(l_X, 0f, l_Z);
                 var l_Rot = Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
 
-                var l_Avatar = CreateAvatarObject(l_Member, new Vector3(l_X, 0f, l_Z), l_Rot);
-                m_Avatars[l_Member.SteamId.m_SteamID] = l_Avatar;
+                if (m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Existing))
+                {
+                    if (l_Existing.Root != null)
+                    {
+                        l_Existing.Root.transform.position = l_Pos;
+                        l_Existing.Root.transform.rotation = l_Rot;
+                        if (l_Existing.Root.activeSelf != l_RenderVisible)
+                        {
+                            l_Existing.Root.SetActive(l_RenderVisible);
+                            if (l_RenderVisible)
+                            {
+                                l_Existing.LeftTrail?.Clear();
+                                l_Existing.RightTrail?.Clear();
+                            }
+                        }
+                    }
+                }
+                else if (l_RenderVisible)
+                {
+                    var l_Avatar = CreateAvatarObject(l_Member, l_Pos, l_Rot);
+                    m_Avatars[l_Member.SteamId.m_SteamID] = l_Avatar;
+                }
             }
+
+            if (l_RenderVisible && m_Avatars.Count > 0)
+                ApplyAvatarTagsAndSkinsImmediate(l_Remotes);
+        }
+
+        private void DestroyAvatarEntry(ulong p_SteamId)
+        {
+            if (!m_Avatars.TryGetValue(p_SteamId, out var l_Avatar))
+                return;
+
+            if (l_Avatar.LeftBladeMat != null) GameObject.Destroy(l_Avatar.LeftBladeMat);
+            if (l_Avatar.RightBladeMat != null) GameObject.Destroy(l_Avatar.RightBladeMat);
+            if (l_Avatar.LeftTrailMat != null) GameObject.Destroy(l_Avatar.LeftTrailMat);
+            if (l_Avatar.RightTrailMat != null) GameObject.Destroy(l_Avatar.RightTrailMat);
+            if (l_Avatar.Root != null) GameObject.Destroy(l_Avatar.Root);
+            m_Avatars.Remove(p_SteamId);
         }
 
         private RemoteAvatar CreateAvatarObject(LobbyMemberState p_Member, Vector3 p_WorldPos, Quaternion p_WorldRot)
@@ -379,8 +470,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             // Try cloning native Beat Saber BeatAvatarVisualController if loaded in scene/resources
             var l_PartsModel = EnsureAvatarPartsModel();
-            var l_TemplateVisual = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
-                .FirstOrDefault(x => x != null && x.GetComponent<BeatAvatarPoseController>() != null);
+            var l_TemplateVisual = FindTemplateVisual();
 
             if (l_TemplateVisual != null && l_PartsModel != null)
             {
@@ -401,7 +491,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
                 if (l_Skin != null && l_Avatar.BeatVisual != null)
                 {
-                    try { l_Avatar.BeatVisual.UpdateAvatarVisual(l_Skin.ToAvatarData()); }
+                    try
+                    {
+                        l_Avatar.BeatVisual.UpdateAvatarVisual(l_Skin.ToAvatarData());
+                        l_Avatar.AppliedSkinSignature = p_Member.AvatarSkinSignature;
+                    }
                     catch (Exception l_Ex) { Logger.Instance?.Warning($"[AvatarSyncManager] UpdateAvatarVisual failed: {l_Ex.Message}"); }
                 }
 
@@ -591,39 +685,49 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             });
         }
 
-        private void RefreshAvatarTagsAndSkins()
+        private void ApplyAvatarTagsAndSkinsImmediate(IReadOnlyList<LobbyMemberState> p_Snapshot)
         {
-            if (!m_IsPlaying || m_Avatars.Count == 0)
-                return;
-
-            var l_Snapshot = m_LobbyManager.GetMembersSnapshot();
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            foreach (var l_Member in p_Snapshot)
             {
-                foreach (var l_Member in l_Snapshot)
+                if (!m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Avatar))
+                    continue;
+
+                if (l_Avatar.NameTag != null)
+                    l_Avatar.NameTag.text = FormatNameTag(l_Member);
+
+                if (l_Member.AvatarSkin != null)
                 {
-                    if (!m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Avatar))
-                        continue;
-
-                    if (l_Avatar.NameTag != null)
-                        l_Avatar.NameTag.text = FormatNameTag(l_Member);
-
-                    if (l_Member.AvatarSkin != null)
+                    var l_LeftColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.leftSaberColor, new Color(1.0f, 0.18f, 0.22f, 1f));
+                    var l_RightColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
+                    if (l_Avatar.AppliedLeftColor != l_LeftColor)
                     {
-                        var l_LeftColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.leftSaberColor, new Color(1.0f, 0.18f, 0.22f, 1f));
-                        var l_RightColor = AvatarSkinPacket.ToColor(l_Member.AvatarSkin.rightSaberColor, new Color(0.15f, 0.55f, 1.0f, 1f));
+                        l_Avatar.AppliedLeftColor = l_LeftColor;
                         SetMatColor(l_Avatar.LeftBladeMat, l_LeftColor);
-                        SetMatColor(l_Avatar.RightBladeMat, l_RightColor);
                         if (l_Avatar.LeftTrail != null)
                         {
                             l_Avatar.LeftTrail.startColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0.6f);
                             l_Avatar.LeftTrail.endColor = new Color(l_LeftColor.r, l_LeftColor.g, l_LeftColor.b, 0f);
                         }
+                    }
+
+                    if (l_Avatar.AppliedRightColor != l_RightColor)
+                    {
+                        l_Avatar.AppliedRightColor = l_RightColor;
+                        SetMatColor(l_Avatar.RightBladeMat, l_RightColor);
                         if (l_Avatar.RightTrail != null)
                         {
                             l_Avatar.RightTrail.startColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0.6f);
                             l_Avatar.RightTrail.endColor = new Color(l_RightColor.r, l_RightColor.g, l_RightColor.b, 0f);
                         }
+                    }
 
+                    string l_Sig = l_Member.AvatarSkinSignature;
+                    bool l_SkinChanged = l_Avatar.AppliedSkinSignature != l_Sig
+                        && (!string.IsNullOrEmpty(l_Sig) || l_Avatar.AppliedSkinSignature == null);
+
+                    if (l_SkinChanged)
+                    {
+                        l_Avatar.AppliedSkinSignature = l_Sig;
                         if (l_Avatar.BeatVisual != null)
                         {
                             try { l_Avatar.BeatVisual.UpdateAvatarVisual(l_Member.AvatarSkin.ToAvatarData()); }
@@ -646,7 +750,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         }
                     }
                 }
-            });
+            }
         }
 
         private void HandleAvatarPoseReceived(CSteamID p_Sender, AvatarPosePacket p_Pose)
@@ -690,7 +794,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (m_PlayerTransforms == null && CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing)
                 m_PlayerTransforms = Resources.FindObjectsOfTypeAll<PlayerTransforms>().FirstOrDefault();
 
-            if (Time.realtimeSinceStartup - m_LastSendTime >= SendInterval)
+            if (!SuppressLocalPoseSend && Time.realtimeSinceStartup - m_LastSendTime >= SendInterval)
             {
                 if (m_PlayerTransforms != null)
                 {

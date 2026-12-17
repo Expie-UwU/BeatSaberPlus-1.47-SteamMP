@@ -108,6 +108,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 CGroup.blocksRaycasts = true;
 
             RefreshUI();
+            SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
         }
 
         protected override sealed void OnViewDeactivation()
@@ -115,6 +116,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             CloseAllModals();
             if (CGroup != null)
                 CGroup.blocksRaycasts = true;
+
+            SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
+        }
+
+        internal void ShowStartRequestModal(string p_SenderName, string p_SongName)
+        {
+            CloseAllModals();
+            if (CGroup != null)
+                CGroup.blocksRaycasts = true;
+
+            ShowConfirmationModal(
+                $"{p_SenderName} wants to start:\n<b>{p_SongName}</b>\n\nStart 3s match countdown?",
+                p_Confirmed =>
+                {
+                    if (p_Confirmed)
+                        SteamMultiplayer.Instance?.LobbyManager?.StartMatchCountdown(3);
+                }
+            );
         }
 
         public void RefreshUI()
@@ -230,12 +249,23 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_UseSoloSongBtn.SetText(l_IsHost ? "Select Song" : "Suggest Song");
 
                 bool l_AnyInGame = l_Members.Any(m => m.InGame);
+                bool l_AllReadyAndHaveSong = l_Members.Count > 0 && l_Members.All(m => m.IsReady && m.HasSong);
                 m_ReadyBtn.SetInteractable(l_InLobby);
                 m_ReadyBtn.SetText(l_Lobby.LocalReady ? "Ready: ON" : "Ready: OFF");
-                m_StartBtn.SetInteractable(l_InLobby && l_IsHost && l_HasSong && (!l_AnyInGame || l_Lobby.IsCountingDown));
-                m_StartBtn.SetText((l_IsHost && l_Lobby.IsCountingDown)
-                    ? $"Cancel ({l_Lobby.CountdownSecondsLeft})"
-                    : (l_AnyInGame ? "Match in Progress..." : "Start Match"));
+                if (l_IsHost)
+                {
+                    m_StartBtn.SetInteractable(l_InLobby && l_HasSong && (!l_AnyInGame || l_Lobby.IsCountingDown));
+                    m_StartBtn.SetText(l_Lobby.IsCountingDown
+                        ? $"Cancel ({l_Lobby.CountdownSecondsLeft})"
+                        : (l_AnyInGame ? "Match in Progress..." : "Start Match"));
+                }
+                else
+                {
+                    m_StartBtn.SetInteractable(l_InLobby && l_HasSong && !l_AnyInGame && !l_Lobby.IsCountingDown && l_AllReadyAndHaveSong);
+                    m_StartBtn.SetText(l_Lobby.IsCountingDown
+                        ? $"Starting ({l_Lobby.CountdownSecondsLeft})"
+                        : (l_AnyInGame ? "Match in Progress..." : (l_AllReadyAndHaveSong ? "Request Start" : "Wait Ready...")));
+                }
             });
         }
 
@@ -308,8 +338,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private void OnStartMatchClicked()
         {
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
-            if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost)
+            if (l_Lobby == null || !l_Lobby.IsInLobby)
                 return;
+
+            if (!l_Lobby.IsHost)
+            {
+                l_Lobby.SendStartRequest();
+                return;
+            }
 
             if (l_Lobby.IsCountingDown)
             {
