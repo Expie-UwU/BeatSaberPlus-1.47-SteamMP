@@ -7,28 +7,26 @@ namespace Camera2.HarmonyPatches {
 	static class TransparentWalls {
 		static void Postfix(Transform ____obstacleCore, ParametricBoxFakeGlowController ____obstacleFakeGlow, MaterialPropertyBlockController[] ____materialPropertyBlockControllers) {
 			if(____obstacleCore != null) {
-				// No-Bloom inner wall texture thingy
+				// In Beat Saber 1.47.0 URP, distortion walls (_obstacleCore on Layer 17 ScreenDisplacement)
+				// MUST stay on Layer 17 so ScreenDisplacementEffectGrabPass + ScreenDisplacementEffectDrawPass
+				// render transparent refracting glass instead of solid opaque meshes in the Forward pass.
+				// Only move non-distortion (Low/Textured quality) walls onto the dedicated WallTextures layer.
 				if(____obstacleFakeGlow != null && ____obstacleFakeGlow.enabled == true) {
 					____obstacleFakeGlow.gameObject.layer = (int)VisibilityLayers.Walls;
 
-					// This is PROBABLY not perfect, we'll have to see if this breaks at some point
-					if(____materialPropertyBlockControllers.Length > 1)
+					if(____materialPropertyBlockControllers != null && ____materialPropertyBlockControllers.Length > 1 && ____materialPropertyBlockControllers[1] != null)
 						____materialPropertyBlockControllers[1].gameObject.layer = (int)VisibilityLayers.WallTextures;
+
+					if(____obstacleCore.gameObject.layer != (int)VisibilityLayers.ScreenDisplacement)
+						____obstacleCore.gameObject.layer = (int)VisibilityLayers.WallTextures;
 				}
-
-				____obstacleCore.gameObject.layer = (int)VisibilityLayers.WallTextures;
 			}
-
-			//____obstacleFakeGlow.enabled = false;
 		}
 
 		public static void MakeWallsOpaqueForMainCam() {
 			var a = Camera.main;
 			if(a != null) {
-#if DEBUG
-				Plugin.Log.Info("Made walls opaque for main cam!");
-#endif
-				a.cullingMask |= (int)VisibilityMasks.WallTextures;
+				a.cullingMask |= (1 << (int)VisibilityLayers.WallTextures);
 			}
 		}
 	}
