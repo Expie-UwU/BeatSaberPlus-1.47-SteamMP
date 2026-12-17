@@ -293,6 +293,21 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             }
         }
 
+        internal List<LobbyMemberState> GetSpectateTargetsSnapshot()
+        {
+            if (!IsInLobby || !SteamAPI.IsSteamRunning())
+                return new List<LobbyMemberState>();
+
+            ulong l_LocalId = SteamUser.GetSteamID().m_SteamID;
+            lock (m_Lock)
+            {
+                return m_Members.Values
+                    .Where(m => m.SteamId.m_SteamID != l_LocalId && m.InGame && !m.Failed)
+                    .OrderBy(m => m.SteamId.m_SteamID)
+                    .ToList();
+            }
+        }
+
         public List<(CSteamID SteamId, string Name, bool InBeatSaber)> GetOnlineFriends()
         {
             var l_Result = new List<(CSteamID SteamId, string Name, bool InBeatSaber)>();

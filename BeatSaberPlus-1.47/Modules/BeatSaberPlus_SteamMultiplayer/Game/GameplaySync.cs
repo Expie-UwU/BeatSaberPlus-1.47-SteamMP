@@ -37,9 +37,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private StandardLevelGameplayManager m_SpectatingGameplayManager;
         private ulong m_SpectateTargetSteamId;
         private float m_SpectateNoAliveSince = -1f;
+        private static Func<KeyCode, bool> s_GetKeyDown;
+        private static bool s_CheckedInputType;
 
         internal static bool IsLaunchingFromSync { get; private set; }
         internal static bool BypassNextFailIntercept { get; private set; }
+        internal static GameplaySync ActiveSpectator { get; private set; }
         internal bool IsSpectating { get; private set; }
 
         public bool ConsumeReturnedFromCoopMatch()
@@ -275,31 +278,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_CurrentMisses = 0;
             m_CurrentFullCombo = true;
             m_CurrentFailed = false;
-            IsSpectating = false;
-            m_SpectatingGameplayManager = null;
-            m_SpectateTargetSteamId = 0;
-            m_SpectateNoAliveSince = -1f;
-            if (SteamMultiplayer.Instance?.AvatarSync != null)
-                SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = false;
-            SteamMultiplayer.Instance?.SetSpectatingState(false, null, Vector3.zero, Quaternion.identity);
+            ResetSpectatorState();
             m_ScoreDirty = false;
             m_LastSentTime = 0f;
 
             m_LobbyManager.SetInGame(true);
-
-            if (m_SpectatorCoroutine != null)
-            {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
-                m_SpectatorCoroutine = null;
-            }
-
-            IsSpectating = false;
-            m_SpectatingGameplayManager = null;
-            m_SpectateTargetSteamId = 0;
-            m_SpectateNoAliveSince = -1f;
-            if (SteamMultiplayer.Instance?.AvatarSync != null)
-                SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = false;
-            SteamMultiplayer.Instance?.SetSpectatingState(false, null, Vector3.zero, Quaternion.identity);
 
             if (m_HookCoroutine != null)
                 CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
@@ -385,19 +368,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void UnhookGameplay()
         {
-            if (m_SpectatorCoroutine != null)
-            {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
-                m_SpectatorCoroutine = null;
-            }
-
-            IsSpectating = false;
-            m_SpectatingGameplayManager = null;
-            m_SpectateTargetSteamId = 0;
-            m_SpectateNoAliveSince = -1f;
-            if (SteamMultiplayer.Instance?.AvatarSync != null)
-                SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = false;
-            SteamMultiplayer.Instance?.SetSpectatingState(false, null, Vector3.zero, Quaternion.identity);
+            ResetSpectatorState();
 
             if (m_HookCoroutine != null)
             {
@@ -455,16 +426,54 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LobbyManager.UpdateLocalScore(m_CurrentScore, m_CurrentCombo, m_CurrentAccuracy, m_CurrentMisses, m_CurrentFullCombo, true);
         }
 
+        private void ResetSpectatorState()
+        {
+            if (m_SpectatorCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
+                m_SpectatorCoroutine = null;
+            }
+
+            IsSpectating = false;
+            ActiveSpectator = null;
+            m_SpectatingGameplayManager = null;
+            m_SpectateTargetSteamId = 0;
+            m_SpectateNoAliveSince = -1f;
+
+            if (SteamMultiplayer.Instance?.AvatarSync != null)
+            {
+                SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = false;
+                SteamMultiplayer.Instance.AvatarSync.SetSpectatedPlayer(0);
+            }
+
+            SteamMultiplayer.Instance?.SetSpectatingState(false, null, 0, 0, Vector3.zero, Quaternion.identity);
+        }
+
+        internal bool TryGetSpectateWorldHands(out Vector3 p_LeftPos, out Quaternion p_LeftRot, out Vector3 p_RightPos, out Quaternion p_RightRot)
+        {
+            if (IsSpectating && m_SpectateTargetSteamId != 0 && SteamMultiplayer.Instance?.AvatarSync != null)
+                return SteamMultiplayer.Instance.AvatarSync.TryGetSmoothedWorldHands(m_SpectateTargetSteamId, out p_LeftPos, out p_LeftRot, out p_RightPos, out p_RightRot);
+
+            p_LeftPos = Vector3.zero;
+            p_LeftRot = Quaternion.identity;
+            p_RightPos = Vector3.zero;
+            p_RightRot = Quaternion.identity;
+            return false;
+        }
+
         internal bool TryEnterSpectatorMode(StandardLevelGameplayManager p_GameplayManager)
         {
             if (IsSpectating || p_GameplayManager == null || !m_LobbyManager.IsInLobby)
                 return false;
 
-            var l_Target = m_LobbyManager.GetBestSpectateTarget(m_SpectateTargetSteamId);
-            if (l_Target == null)
+            var l_Targets = m_LobbyManager.GetSpectateTargetsSnapshot();
+            if (l_Targets.Count == 0)
                 return false;
 
+            var l_Target = l_Targets.FirstOrDefault(m => m.SteamId.m_SteamID == m_SpectateTargetSteamId) ?? l_Targets[0];
+
             IsSpectating = true;
+            ActiveSpectator = this;
             m_SpectatingGameplayManager = p_GameplayManager;
             m_CurrentFailed = true;
             m_SpectateTargetSteamId = l_Target.SteamId.m_SteamID;
@@ -478,41 +487,32 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             try
             {
-                Resources.FindObjectsOfTypeAll<BeatmapObjectSpawnController>().FirstOrDefault()?.StopSpawning();
+                // Freeze our own ScoreController & energy so real cubes/sabers slicing on stage
+                // for the spectated friend never alter our failed score or re-trigger fail.
+                m_ScoreController?.SetEnabled(false);
 
-                var l_Bom = m_BeatmapObjectManager ?? m_ScoreController?._beatmapObjectManager ?? Resources.FindObjectsOfTypeAll<ScoreController>().FirstOrDefault()?._beatmapObjectManager;
-                if (l_Bom != null && l_Bom._allBeatmapObjects != null)
-                {
-                    foreach (var l_Obj in l_Bom._allBeatmapObjects.ToList())
-                    {
-                        try
-                        {
-                            if (l_Obj is NoteController l_Note)
-                                l_Bom.Despawn(l_Note);
-                            else if (l_Obj is ObstacleController l_Obs)
-                                l_Bom.Despawn(l_Obs);
-                            else if (l_Obj is SliderController l_Slider)
-                                l_Bom.Despawn(l_Slider);
-                        }
-                        catch { }
-                    }
-                }
+                if (m_GameEnergyCounter != null)
+                    m_GameEnergyCounter.enabled = false;
 
                 var l_SaberMgr = Resources.FindObjectsOfTypeAll<SaberManager>().FirstOrDefault();
                 if (l_SaberMgr != null)
                 {
-                    l_SaberMgr.enabled = false;
-                    if (l_SaberMgr._leftSaber != null) l_SaberMgr._leftSaber.gameObject.SetActive(false);
-                    if (l_SaberMgr._rightSaber != null) l_SaberMgr._rightSaber.gameObject.SetActive(false);
+                    l_SaberMgr.enabled = true;
+                    if (l_SaberMgr._leftSaber != null)
+                    {
+                        l_SaberMgr._leftSaber.transform.SetParent(null, true);
+                        l_SaberMgr._leftSaber.gameObject.SetActive(true);
+                    }
+                    if (l_SaberMgr._rightSaber != null)
+                    {
+                        l_SaberMgr._rightSaber.transform.SetParent(null, true);
+                        l_SaberMgr._rightSaber.gameObject.SetActive(true);
+                    }
                 }
 
                 var l_ObstacleInt = Resources.FindObjectsOfTypeAll<PlayerHeadAndObstacleInteraction>().FirstOrDefault();
                 if (l_ObstacleInt != null)
                     l_ObstacleInt.enabled = false;
-
-                var l_CutSfx = Resources.FindObjectsOfTypeAll<NoteCutSoundEffectManager>().FirstOrDefault();
-                if (l_CutSfx != null)
-                    l_CutSfx.enabled = false;
 
                 var l_EnergyUi = Resources.FindObjectsOfTypeAll<GameEnergyUIPanel>().FirstOrDefault();
                 if (l_EnergyUi != null)
@@ -520,10 +520,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
             catch (Exception l_Ex)
             {
-                Logger.Instance?.Warning($"[GameplaySync.TryEnterSpectatorMode] Cleanup warning: {l_Ex.Message}");
+                Logger.Instance?.Warning($"[GameplaySync.TryEnterSpectatorMode] Setup warning: {l_Ex.Message}");
             }
 
-            ApplySpectatorCamera(l_Target);
+            ApplySpectatorTarget(l_Target, l_Targets);
 
             if (m_SpectatorCoroutine != null)
                 CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
@@ -531,36 +531,57 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             return true;
         }
 
-        private void ApplySpectatorCamera(LobbyMemberState p_Target)
+        private void ApplySpectatorTarget(LobbyMemberState p_Target, System.Collections.Generic.List<LobbyMemberState> p_Targets)
         {
             if (p_Target == null)
                 return;
 
-            Vector3 l_SpecOrigin = Vector3.zero;
+            SteamMultiplayer.Instance?.AvatarSync?.SetSpectatedPlayer(p_Target.SteamId.m_SteamID);
+
+            // Place VR spectator booth slightly behind & to the right of the track (0,0,0), yaw=0,
+            // watching the friend slice real cubes flying down +Z in 100% sync with music & effects.
+            Vector3 l_SpecOrigin = new Vector3(0.85f, 0.45f, -2.35f);
             Quaternion l_SpecRot = Quaternion.identity;
 
-            var l_TargetRoot = SteamMultiplayer.Instance?.AvatarSync?.GetAvatarRootTransform(p_Target.SteamId.m_SteamID);
-            if (l_TargetRoot != null)
+            var l_CenterAdjust = Resources.FindObjectsOfTypeAll<VRCenterAdjust>().FirstOrDefault();
+            if (l_CenterAdjust != null)
             {
-                Vector3 l_FlatFwd = new Vector3(l_TargetRoot.forward.x, 0f, l_TargetRoot.forward.z);
-                if (l_FlatFwd.sqrMagnitude < 0.001f)
-                    l_FlatFwd = Vector3.forward;
-                l_FlatFwd.Normalize();
-
-                Vector3 l_FlatRight = Vector3.Cross(Vector3.up, l_FlatFwd).normalized;
-                l_SpecOrigin = l_TargetRoot.position - l_FlatFwd * 2.5f + l_FlatRight * 0.85f + Vector3.up * 0.35f;
-                l_SpecRot = Quaternion.LookRotation(l_FlatFwd, Vector3.up);
-
-                var l_CenterAdjust = Resources.FindObjectsOfTypeAll<VRCenterAdjust>().FirstOrDefault();
-                if (l_CenterAdjust != null)
-                {
-                    l_CenterAdjust.enabled = false;
-                    l_CenterAdjust.transform.position = l_SpecOrigin;
-                    l_CenterAdjust.transform.rotation = l_SpecRot;
-                }
+                l_CenterAdjust.enabled = false;
+                l_CenterAdjust.transform.position = l_SpecOrigin;
+                l_CenterAdjust.transform.rotation = l_SpecRot;
             }
 
-            SteamMultiplayer.Instance?.SetSpectatingState(true, p_Target.Name, l_SpecOrigin, l_SpecRot);
+            int l_Idx = Math.Max(0, p_Targets.FindIndex(t => t.SteamId.m_SteamID == p_Target.SteamId.m_SteamID)) + 1;
+            SteamMultiplayer.Instance?.SetSpectatingState(true, p_Target.Name, l_Idx, Math.Max(1, p_Targets.Count), l_SpecOrigin, l_SpecRot);
+        }
+
+        private void CycleSpectateTarget(int p_Delta)
+        {
+            var l_Targets = m_LobbyManager.GetSpectateTargetsSnapshot();
+            if (l_Targets.Count <= 1)
+                return;
+
+            int l_Cur = l_Targets.FindIndex(t => t.SteamId.m_SteamID == m_SpectateTargetSteamId);
+            if (l_Cur < 0)
+                l_Cur = 0;
+
+            int l_NextIdx = (l_Cur + p_Delta + l_Targets.Count) % l_Targets.Count;
+            var l_Next = l_Targets[l_NextIdx];
+            m_SpectateTargetSteamId = l_Next.SteamId.m_SteamID;
+            ApplySpectatorTarget(l_Next, l_Targets);
+        }
+
+        private static void ExitSpectatorEarly()
+        {
+            var l_PauseCtrl = Resources.FindObjectsOfTypeAll<PauseController>().FirstOrDefault();
+            if (l_PauseCtrl != null)
+            {
+                l_PauseCtrl.HandlePauseMenuManagerDidPressMenuButton();
+                return;
+            }
+
+            var l_PauseMenu = Resources.FindObjectsOfTypeAll<PauseMenuManager>().FirstOrDefault();
+            l_PauseMenu?.MenuButtonPressed();
         }
 
         internal void CompleteSpectatingAsFail(StandardLevelGameplayManager p_GameplayManager)
@@ -568,15 +589,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (!IsSpectating)
                 return;
 
-            IsSpectating = false;
-            m_SpectatingGameplayManager = null;
-            m_SpectateNoAliveSince = -1f;
-
-            if (m_SpectatorCoroutine != null)
-            {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
-                m_SpectatorCoroutine = null;
-            }
+            ResetSpectatorState();
 
             if (p_GameplayManager == null)
                 return;
@@ -594,37 +607,112 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private IEnumerator Coroutine_SpectatorLoop()
         {
-            var l_Wait = new WaitForSecondsRealtime(0.2f);
+            VRController l_LeftCtrl = null;
+            VRController l_RightCtrl = null;
+            bool l_PrevRightTrigger = false;
+            float l_LeftTriggerHoldTime = 0f;
+            float l_NextTargetCheck = 0f;
+
             while (IsSpectating)
             {
-                yield return l_Wait;
+                yield return null;
                 if (!IsSpectating)
                     yield break;
 
-                var l_Best = m_LobbyManager.GetBestSpectateTarget(m_SpectateTargetSteamId);
-                if (l_Best == null)
+                if (l_LeftCtrl == null || !l_LeftCtrl || l_RightCtrl == null || !l_RightCtrl)
                 {
-                    if (m_SpectateNoAliveSince < 0f)
-                        m_SpectateNoAliveSince = Time.realtimeSinceStartup;
-                    else if (Time.realtimeSinceStartup - m_SpectateNoAliveSince >= 0.75f)
-                    {
-                        CompleteSpectatingAsFail(m_SpectatingGameplayManager);
-                        yield break;
-                    }
-                    continue;
+                    var l_Ctrls = Resources.FindObjectsOfTypeAll<VRController>();
+                    l_LeftCtrl = l_Ctrls.FirstOrDefault(c => c != null && c.isActiveAndEnabled && c.node == UnityEngine.XR.XRNode.LeftHand);
+                    l_RightCtrl = l_Ctrls.FirstOrDefault(c => c != null && c.isActiveAndEnabled && c.node == UnityEngine.XR.XRNode.RightHand);
                 }
 
-                m_SpectateNoAliveSince = -1f;
-                if (l_Best.SteamId.m_SteamID != m_SpectateTargetSteamId)
+                // Switch player: Right VR Trigger or Tab / RightArrow / LeftArrow
+                bool l_RightTrigger = l_RightCtrl != null && l_RightCtrl.triggerValue > 0.75f;
+                bool l_RightPressed = l_RightTrigger && !l_PrevRightTrigger;
+                l_PrevRightTrigger = l_RightTrigger;
+
+                bool l_KeyNext = false;
+                bool l_KeyPrev = false;
+                bool l_KeyExit = false;
+                try
                 {
-                    m_SpectateTargetSteamId = l_Best.SteamId.m_SteamID;
-                    ApplySpectatorCamera(l_Best);
+                    if (s_GetKeyDown == null && !s_CheckedInputType)
+                    {
+                        s_CheckedInputType = true;
+                        var l_InputType = Type.GetType("UnityEngine.Input, UnityEngine.InputLegacyModule");
+                        var l_Method = l_InputType?.GetMethod("GetKeyDown", new[] { typeof(KeyCode) });
+                        if (l_Method != null)
+                            s_GetKeyDown = (Func<KeyCode, bool>)Delegate.CreateDelegate(typeof(Func<KeyCode, bool>), l_Method);
+                    }
+                    if (s_GetKeyDown != null)
+                    {
+                        l_KeyNext = s_GetKeyDown(KeyCode.Tab) || s_GetKeyDown(KeyCode.RightArrow);
+                        l_KeyPrev = s_GetKeyDown(KeyCode.LeftArrow);
+                        l_KeyExit = s_GetKeyDown(KeyCode.Backspace);
+                    }
+                }
+                catch { }
+
+                if (l_RightPressed || l_KeyNext)
+                    CycleSpectateTarget(1);
+                else if (l_KeyPrev)
+                    CycleSpectateTarget(-1);
+
+                // Early exit: Hold Left Trigger >= 0.8s, Backspace, or native Pause -> Menu
+                if (l_KeyExit)
+                {
+                    ExitSpectatorEarly();
+                    yield break;
+                }
+
+                if (l_LeftCtrl != null && l_LeftCtrl.triggerValue > 0.75f)
+                {
+                    l_LeftTriggerHoldTime += Time.unscaledDeltaTime;
+                    if (l_LeftTriggerHoldTime >= 0.8f)
+                    {
+                        ExitSpectatorEarly();
+                        yield break;
+                    }
+                }
+                else
+                {
+                    l_LeftTriggerHoldTime = 0f;
+                }
+
+                if (Time.realtimeSinceStartup >= l_NextTargetCheck)
+                {
+                    l_NextTargetCheck = Time.realtimeSinceStartup + 0.25f;
+                    var l_Targets = m_LobbyManager.GetSpectateTargetsSnapshot();
+                    if (l_Targets.Count == 0)
+                    {
+                        if (m_SpectateNoAliveSince < 0f)
+                            m_SpectateNoAliveSince = Time.realtimeSinceStartup;
+                        else if (Time.realtimeSinceStartup - m_SpectateNoAliveSince >= 0.75f)
+                        {
+                            CompleteSpectatingAsFail(m_SpectatingGameplayManager);
+                            yield break;
+                        }
+                    }
+                    else
+                    {
+                        m_SpectateNoAliveSince = -1f;
+                        var l_Current = l_Targets.FirstOrDefault(t => t.SteamId.m_SteamID == m_SpectateTargetSteamId);
+                        if (l_Current == null)
+                        {
+                            var l_Next = l_Targets.OrderByDescending(t => t.LiveScore).First();
+                            m_SpectateTargetSteamId = l_Next.SteamId.m_SteamID;
+                            ApplySpectatorTarget(l_Next, l_Targets);
+                        }
+                    }
                 }
             }
         }
 
         private void OnNoteWasCut(NoteController p_NoteController, in NoteCutInfo p_NoteCutInfo)
         {
+            if (IsSpectating)
+                return;
+
             if (p_NoteCutInfo.noteData.scoringType == NoteData.ScoringType.Ignore
                 || p_NoteCutInfo.failReason == NoteCutInfo.FailReason.None
                 || p_NoteCutInfo.noteData.colorType == ColorType.None)
@@ -637,6 +725,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void OnNoteWasMissed(NoteController p_Note)
         {
+            if (IsSpectating)
+                return;
+
             if (p_Note.noteData.scoringType == NoteData.ScoringType.Ignore
                 || p_Note.noteData.colorType == ColorType.None)
                 return;
@@ -648,12 +739,18 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void OnScoreDidChange(int p_MultipliedScore, int p_ModifiedScore)
         {
+            if (IsSpectating)
+                return;
+
             m_CurrentScore = p_ModifiedScore;
             TryBroadcastScore();
         }
 
         private void OnComboDidChange(int p_Combo)
         {
+            if (IsSpectating)
+                return;
+
             if (p_Combo < m_CurrentCombo)
                 m_CurrentFullCombo = false;
 
@@ -663,6 +760,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void OnRelativeScoreChanged()
         {
+            if (IsSpectating)
+                return;
+
             if (m_RelativeScoreCounter != null)
                 m_CurrentAccuracy = (float)Math.Round(m_RelativeScoreCounter.relativeScore * 100f, 2);
             TryBroadcastScore();

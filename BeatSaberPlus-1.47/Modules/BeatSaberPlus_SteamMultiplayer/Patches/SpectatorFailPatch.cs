@@ -1,4 +1,5 @@
 using HarmonyLib;
+using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.Patches
 {
@@ -39,5 +40,32 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             l_MP.GameplaySync.CompleteSpectatingAsFail(__instance);
             return false;
         }
+    }
+
+    [HarmonyPatch(typeof(SaberManager), nameof(SaberManager.Update))]
+    internal static class PSaberManager_SpectateDriveSabers
+    {
+        private static void Prefix(SaberManager __instance)
+        {
+            var l_Sync = Game.GameplaySync.ActiveSpectator;
+            if (l_Sync == null || !l_Sync.IsSpectating || __instance == null)
+                return;
+
+            if (l_Sync.TryGetSpectateWorldHands(out var l_LP, out var l_LR, out var l_RP, out var l_RR))
+            {
+                if (__instance._leftSaber != null && __instance._leftSaber.gameObject.activeInHierarchy)
+                    __instance._leftSaber.OverridePositionAndRotation(l_LP, l_LR);
+
+                if (__instance._rightSaber != null && __instance._rightSaber.gameObject.activeInHierarchy)
+                    __instance._rightSaber.OverridePositionAndRotation(l_RP, l_RR);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(NoteCutCoreEffectsSpawner), nameof(NoteCutCoreEffectsSpawner.PlayHitNoteHapticEffect))]
+    internal static class PNoteCutCoreEffectsSpawner_SuppressSpectatorHaptics
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
 }

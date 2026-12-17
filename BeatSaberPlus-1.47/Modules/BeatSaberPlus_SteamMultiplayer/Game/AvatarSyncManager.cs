@@ -17,8 +17,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
     /// </summary>
     internal class AvatarSyncManager
     {
-        private const float SendInterval = 0.05f;
-        private const float LerpSpeed = 18f;
+        private const float SendInterval = 0.033f;
+        private const float LerpSpeed = 26f;
 
         private class RemoteAvatar
         {
@@ -82,6 +82,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private bool m_MenuLobbyVisible;
         private bool m_SyncQueued;
         private float m_LastSendTime;
+        private ulong m_SpectatedSteamId;
 
         internal bool SuppressLocalPoseSend { get; set; }
 
@@ -89,6 +90,36 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             => m_Avatars.TryGetValue(p_SteamId, out var l_Avatar) && l_Avatar.Root != null
                 ? l_Avatar.Root.transform
                 : null;
+
+        public void SetSpectatedPlayer(ulong p_SteamId)
+        {
+            if (m_SpectatedSteamId == p_SteamId)
+                return;
+
+            m_SpectatedSteamId = p_SteamId;
+            SyncLobbyAvatars();
+        }
+
+        public bool TryGetSmoothedWorldHands(ulong p_SteamId, out Vector3 p_LeftPos, out Quaternion p_LeftRot, out Vector3 p_RightPos, out Quaternion p_RightRot)
+        {
+            if (m_Avatars.TryGetValue(p_SteamId, out var l_Avatar)
+                && l_Avatar.HasPose
+                && l_Avatar.LeftHand != null
+                && l_Avatar.RightHand != null)
+            {
+                p_LeftPos = l_Avatar.LeftHand.position;
+                p_LeftRot = l_Avatar.LeftHand.rotation;
+                p_RightPos = l_Avatar.RightHand.position;
+                p_RightRot = l_Avatar.RightHand.rotation;
+                return true;
+            }
+
+            p_LeftPos = Vector3.zero;
+            p_LeftRot = Quaternion.identity;
+            p_RightPos = Vector3.zero;
+            p_RightRot = Quaternion.identity;
+            return false;
+        }
 
         public AvatarSyncManager(SteamLobbyManager p_LobbyManager)
         {
@@ -156,6 +187,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_MenuRightHand = null;
             m_CachedTemplateVisual = null;
             m_LastSendTime = 0f;
+            m_SpectatedSteamId = 0;
 
             // Always rebuild avatar roots cleanly across Menu <-> GameCore scene loads
             ClearAvatars();
@@ -400,17 +432,30 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 int l_Ring = l_I / 2;
                 float l_Side = (l_I % 2 == 0) ? -1f : 1f;
                 // In Menu: stand neatly outside the 3 curved UI panels so avatars never block controls/text.
+                // During Gameplay spectate: place the spectated friend directly on track (0,0,0) facing +Z
+                // so Beat Saber's real cubes, walls, and sabers align 1:1 with their swings and the music.
+                bool l_IsSpectated = !l_IsMenu && m_SpectatedSteamId != 0 && l_Member.SteamId.m_SteamID == m_SpectatedSteamId;
                 float l_X = l_IsMenu ? l_Side * (3.55f + l_Ring * 1.4f) : l_Side * (5.6f + l_Ring * 2.6f);
                 float l_Z = l_IsMenu ? (2.05f + l_Ring * 1.1f) : (8.4f + l_Ring * 2.0f);
-                var l_Pos = new Vector3(l_X, 0f, l_Z);
-                var l_Rot = Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
+                var l_Pos = l_IsSpectated ? Vector3.zero : new Vector3(l_X, 0f, l_Z);
+                var l_Rot = l_IsSpectated ? Quaternion.identity : Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
 
                 if (m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Existing))
                 {
                     if (l_Existing.Root != null)
                     {
+                        bool l_Moved = Vector3.SqrMagnitude(l_Existing.Root.transform.position - l_Pos) > 0.01f;
                         l_Existing.Root.transform.position = l_Pos;
                         l_Existing.Root.transform.rotation = l_Rot;
+                        if (l_Existing.LeftTrail != null && l_Existing.LeftTrail.transform.parent != null)
+                            l_Existing.LeftTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
+                        if (l_Existing.RightTrail != null && l_Existing.RightTrail.transform.parent != null)
+                            l_Existing.RightTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
+                        if (l_Moved)
+                        {
+                            l_Existing.LeftTrail?.Clear();
+                            l_Existing.RightTrail?.Clear();
+                        }
                         if (l_Existing.Root.activeSelf != l_RenderVisible)
                         {
                             l_Existing.Root.SetActive(l_RenderVisible);

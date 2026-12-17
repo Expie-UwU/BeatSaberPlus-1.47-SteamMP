@@ -62,15 +62,16 @@ namespace ChatPlexMod_SteamMultiplayer
                 .BuildUI(transform);
             }
 
-            public void SetSpectating(string p_TargetName)
+            public void SetSpectating(string p_TargetName, int p_Index, int p_Total)
             {
                 m_SpectatingName = p_TargetName;
                 if (!string.IsNullOrEmpty(p_TargetName))
                 {
+                    string l_SwitchHint = p_Total > 1 ? "[Right Trigger / Tab] Next Player   |   " : "";
                     CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                     {
                         if (m_Text != null && m_Text.Element != null)
-                            m_Text.SetText($"<size=52%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color></size>");
+                            m_Text.SetText($"<size=46%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color> <color=#AAAAAA>({p_Index}/{p_Total})</color></size>\n<size=32%><color=#CCCCCC>{l_SwitchHint}[Hold Left Trigger / Pause -> Menu] Exit</color></size>");
                     });
                 }
             }
@@ -288,7 +289,7 @@ namespace ChatPlexMod_SteamMultiplayer
             AvatarSync?.SetMenuLobbyVisible(l_Show);
         }
 
-        internal void SetSpectatingState(bool p_Spectating, string p_TargetName, Vector3 p_SpecOrigin, Quaternion p_SpecRot)
+        internal void SetSpectatingState(bool p_Spectating, string p_TargetName, int p_Index, int p_Total, Vector3 p_SpecOrigin, Quaternion p_SpecRot)
         {
             m_SpectateTargetName = p_Spectating ? p_TargetName : null;
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
@@ -305,7 +306,7 @@ namespace ChatPlexMod_SteamMultiplayer
                     m_RankRoot.rotation = p_Spectating ? p_SpecRot : Quaternion.identity;
                 }
 
-                m_RankView?.SetSpectating(m_SpectateTargetName);
+                m_RankView?.SetSpectating(m_SpectateTargetName, p_Index, p_Total);
                 if (!p_Spectating)
                     RefreshUnderTrackRank();
             });
