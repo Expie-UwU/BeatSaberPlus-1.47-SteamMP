@@ -21,7 +21,7 @@ namespace Camera2.Behaviours {
 		internal new string name { get; private set; } = null;
 		internal string configPath { get => ConfigUtil.GetCameraPath(name); }
 
-		internal bool isCurrentlySelectedInSettings => false;
+		internal bool isCurrentlySelectedInSettings => UI.SettingsView.isActive && UI.SettingsView.cam == this;
 
 		internal Camera UCamera { get; private set; } = null;
 		internal UniversalAdditionalCameraData urpCameraData { get; private set; } = null;

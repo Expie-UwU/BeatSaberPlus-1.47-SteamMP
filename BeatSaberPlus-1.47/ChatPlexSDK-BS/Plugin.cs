@@ -148,11 +148,13 @@ namespace ChatPlexSDK_BS
         {
             private Action m_OpenModMenu;
             private Action m_OpenSteamMP;
+            private Action m_OpenCamera2;
 
-            public void Configure(Action p_OpenModMenu, Action p_OpenSteamMP)
+            public void Configure(Action p_OpenModMenu, Action p_OpenSteamMP, Action p_OpenCamera2)
             {
                 m_OpenModMenu = p_OpenModMenu;
                 m_OpenSteamMP = p_OpenSteamMP;
+                m_OpenCamera2 = p_OpenCamera2;
             }
 
             protected override void OnViewCreation()
@@ -160,9 +162,10 @@ namespace ChatPlexSDK_BS
                 CP_SDK.XUI.Templates.FullRectLayout(
                     CP_SDK.XUI.Templates.TitleBar("BeatSaber+"),
                     CP_SDK.XUI.XUIPrimaryButton.Make("Mod Menu", () => m_OpenModMenu?.Invoke()),
-                    CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke())
+                    CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke()),
+                    CP_SDK.XUI.XUISecondaryButton.Make("Camera2", () => m_OpenCamera2?.Invoke())
                 )
-                .SetSpacing(2f)
+                .SetSpacing(1.5f)
                 .SetPadding(2)
                 .SetBackground(true, null, true)
                 .BuildUI(transform);
@@ -219,13 +222,13 @@ namespace ChatPlexSDK_BS
                 GameObject.DontDestroyOnLoad(m_ModMenuRoot);
 
                 m_ModMenuPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("BSPlusLeftMenu", m_ModMenuRoot);
-                m_ModMenuPanel.SetSize(new Vector2(48f, 30f));
+                m_ModMenuPanel.SetSize(new Vector2(48f, 38f));
                 m_ModMenuPanel.SetTransformDirect(new Vector3(-2.45f, 1.42f, 1.85f), new Vector3(0f, -45f, 0f));
                 m_ModMenuPanel.SetBackground(true);
                 m_ModMenuPanel.SetRadius(140f);
 
                 m_ModMenuView = CP_SDK.UI.UISystem.CreateViewController<ModMenuFloatingView>();
-                m_ModMenuView.Configure(OnModButtonPressed, OnSteamMultiplayerPressed);
+                m_ModMenuView.Configure(OnModButtonPressed, OnSteamMultiplayerPressed, OnCamera2Pressed);
                 m_ModMenuPanel.SetViewController(m_ModMenuView);
 
                 m_MenuTrackerObj = new GameObject("BeatSaberPlus_MenuTracker");
@@ -269,11 +272,17 @@ namespace ChatPlexSDK_BS
             => CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance().Present(true);
 
         private void OnSteamMultiplayerPressed()
+            => OpenIntegratedModule("Steam Multiplayer");
+
+        private void OnCamera2Pressed()
+            => OpenIntegratedModule("Camera2");
+
+        private void OpenIntegratedModule(string p_ModuleName)
         {
             var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
             l_FC.Present(true);
 
-            var l_Mod = CP_SDK.ChatPlexSDK.GetModules().FirstOrDefault(x => x.Name == "Steam Multiplayer");
+            var l_Mod = CP_SDK.ChatPlexSDK.GetModules().FirstOrDefault(x => x.Name == p_ModuleName);
             if (l_Mod != null && l_Mod.IsEnabled)
             {
                 var l_Views = l_Mod.GetSettingsViewControllers();

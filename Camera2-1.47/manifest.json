@@ -10,6 +10,7 @@
 		"BSIPA": "^4.3.5"
 	},
 	"loadAfter": [
+		"ChatPlexSDK_BS",
 		"ScoreSaber",
 		"SongCore",
 		"SiraUtil",
