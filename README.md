@@ -8,19 +8,23 @@ Port and custom Steam P2P multiplayer fork for **Beat Saber 1.47.0** (Unity 6 / 
 
 - **Steam Lobbies & P2P Co-op**: Create lobbies, invite Steam friends directly via Steam Overlay or join links, and play together without dedicated servers or VPNs.
 - **3D Remote Avatars**: Live head & hand pose synchronization in both the Menu lobby and during gameplay, plus synced avatar skins.
+- **Spectator Mode on Fail**: When `NoFail` is off and you fail while another player is alive, you stay in the song spectating the living player until the match ends.
 - **3-Panel BeatSaber+ Lobby UI**:
   - **Left Panel**: 15 synced Beat Saber modifiers with official icons, `Total Score %` & `Max Rank`.
-  - **Center Panel**: Song card with cover art, native Solo song picker integration (`SELECT` button), Mode/Difficulty cycling, and a **3-second cancellable start countdown**.
+  - **Center Panel**: Song card with cover art, native Solo song picker integration (`SELECT` button), Mode/Difficulty cycling, **3-second cancellable countdown**, and client **Request Start** prompt for the Host.
   - **Right Panel**: Live player statuses and Last Match Results with letter grades (`SS`–`E`).
 - **In-Game HUD**: Live scoreboard and under-track `a/n` rank indicator.
 - **Vanilla Player Setup**: Quick access to vanilla Beat Saber `Player Options / Environments / Colors` from the lobby and behind the player.
 - **Camera2 1.47.0 URP Port**: Updated for Unity 6 URP & RenderGraph (`Camera2-1.47`).
 
-## Installation
+## Installation (BSManager — Recommended)
 
-1. Download **`BeatSaberPlus-1.47-SteamMP.zip`** from the [Releases](../../releases) page.
-2. Extract the archive into your `Beat Saber` game directory (next to `Beat Saber.exe`).
-3. Run `IPA.exe` once to patch BSIPA, then launch the game via Steam.
+BSIPA is **no longer bundled** in this repository or releases — use official **BSIPA 4.3.8+** from BSManager / BeatMods:
+
+1. In **BSManager**, select **Beat Saber 1.47.0**, open the **Mods** tab, and install official **BSIPA (4.3.8+)** (and optionally `SongCore`, `BSML`, `SiraUtil`).
+2. Download **`BeatSaberPlus-1.47-SteamMP.zip`** (mods-only `Plugins/` archive) from the [Releases](../../releases) page.
+3. Import it as a local mod in **BSManager**: drag & drop **`BeatSaberPlus-1.47-SteamMP.zip`** onto the **Mods** tab (or click `⁝` → **Import mods**), **or** extract its `Plugins/` folder into your Beat Saber directory.
+4. Launch the game via Steam / BSManager.
 
 ## Credits
 
