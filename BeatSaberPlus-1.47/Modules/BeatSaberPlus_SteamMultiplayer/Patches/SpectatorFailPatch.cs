@@ -1,4 +1,5 @@
 using HarmonyLib;
+using System.Reflection;
 using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.Patches
@@ -64,6 +65,54 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
 
     [HarmonyPatch(typeof(NoteCutCoreEffectsSpawner), nameof(NoteCutCoreEffectsSpawner.PlayHitNoteHapticEffect))]
     internal static class PNoteCutCoreEffectsSpawner_SuppressSpectatorHaptics
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectatingPlaying;
+    }
+
+    [HarmonyPatch]
+    internal static class PHapticFeedbackManager_SuppressSpectatorHaptics
+    {
+        private static MethodBase TargetMethod()
+            => AccessTools.Method("BeatSaber.Haptics.HapticFeedbackManager:PlayHapticFeedback");
+
+        private static bool Prepare()
+            => TargetMethod() != null;
+
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectatingPlaying;
+    }
+
+    [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasSpawned))]
+    internal static class PScoreController_SpectateIgnoreSpawned
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
+
+    [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasCut))]
+    internal static class PScoreController_SpectateIgnoreCut
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
+
+    [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasMissed))]
+    internal static class PScoreController_SpectateIgnoreMissed
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
+
+    [HarmonyPatch(typeof(ComboController), nameof(ComboController.HandleNoteWasCut))]
+    internal static class PComboController_SpectateIgnoreCut
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
+
+    [HarmonyPatch(typeof(ComboController), nameof(ComboController.HandleNoteWasMissed))]
+    internal static class PComboController_SpectateIgnoreMissed
     {
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;

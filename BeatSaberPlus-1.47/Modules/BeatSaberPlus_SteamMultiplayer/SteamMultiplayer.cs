@@ -291,7 +291,8 @@ namespace ChatPlexMod_SteamMultiplayer
 
         internal void SetSpectatingState(bool p_Spectating, string p_TargetName, int p_Index, int p_Total, Vector3 p_SpecOrigin, Quaternion p_SpecRot)
         {
-            m_SpectateTargetName = p_Spectating ? p_TargetName : null;
+            string l_TargetName = p_Spectating ? p_TargetName : null;
+            m_SpectateTargetName = l_TargetName;
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
                 if (m_HudRoot != null)
@@ -304,9 +305,16 @@ namespace ChatPlexMod_SteamMultiplayer
                 {
                     m_RankRoot.position = p_Spectating ? p_SpecOrigin : Vector3.zero;
                     m_RankRoot.rotation = p_Spectating ? p_SpecRot : Quaternion.identity;
+
+                    bool l_ShowRank = p_Spectating
+                        || (CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing
+                            && SMConfig.Instance.ShowInGameHUD
+                            && LobbyManager != null
+                            && LobbyManager.IsInLobby);
+                    m_RankRoot.gameObject.SetActive(l_ShowRank);
                 }
 
-                m_RankView?.SetSpectating(m_SpectateTargetName, p_Index, p_Total);
+                m_RankView?.SetSpectating(l_TargetName, p_Index, p_Total);
                 if (!p_Spectating)
                     RefreshUnderTrackRank();
             });

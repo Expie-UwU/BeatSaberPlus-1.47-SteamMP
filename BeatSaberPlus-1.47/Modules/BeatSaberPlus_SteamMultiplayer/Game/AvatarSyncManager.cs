@@ -440,30 +440,33 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 var l_Pos = l_IsSpectated ? Vector3.zero : new Vector3(l_X, 0f, l_Z);
                 var l_Rot = l_IsSpectated ? Quaternion.identity : Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
 
-                if (m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Existing))
+                if (m_Avatars.TryGetValue(l_Member.SteamId.m_SteamID, out var l_Existing) && l_Existing.Root == null)
                 {
-                    if (l_Existing.Root != null)
+                    DestroyAvatarEntry(l_Member.SteamId.m_SteamID);
+                    l_Existing = null;
+                }
+
+                if (l_Existing != null)
+                {
+                    bool l_Moved = Vector3.SqrMagnitude(l_Existing.Root.transform.position - l_Pos) > 0.01f;
+                    l_Existing.Root.transform.position = l_Pos;
+                    l_Existing.Root.transform.rotation = l_Rot;
+                    if (l_Existing.LeftTrail != null && l_Existing.LeftTrail.transform.parent != null)
+                        l_Existing.LeftTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
+                    if (l_Existing.RightTrail != null && l_Existing.RightTrail.transform.parent != null)
+                        l_Existing.RightTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
+                    if (l_Moved)
                     {
-                        bool l_Moved = Vector3.SqrMagnitude(l_Existing.Root.transform.position - l_Pos) > 0.01f;
-                        l_Existing.Root.transform.position = l_Pos;
-                        l_Existing.Root.transform.rotation = l_Rot;
-                        if (l_Existing.LeftTrail != null && l_Existing.LeftTrail.transform.parent != null)
-                            l_Existing.LeftTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
-                        if (l_Existing.RightTrail != null && l_Existing.RightTrail.transform.parent != null)
-                            l_Existing.RightTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
-                        if (l_Moved)
+                        l_Existing.LeftTrail?.Clear();
+                        l_Existing.RightTrail?.Clear();
+                    }
+                    if (l_Existing.Root.activeSelf != l_RenderVisible)
+                    {
+                        l_Existing.Root.SetActive(l_RenderVisible);
+                        if (l_RenderVisible)
                         {
                             l_Existing.LeftTrail?.Clear();
                             l_Existing.RightTrail?.Clear();
-                        }
-                        if (l_Existing.Root.activeSelf != l_RenderVisible)
-                        {
-                            l_Existing.Root.SetActive(l_RenderVisible);
-                            if (l_RenderVisible)
-                            {
-                                l_Existing.LeftTrail?.Clear();
-                                l_Existing.RightTrail?.Clear();
-                            }
                         }
                     }
                 }
@@ -910,7 +913,6 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         var l_RR = Quaternion.Slerp(l_Avatar.RightHand.localRotation, l_Avatar.TargetRightRot, l_T);
 
                         l_Avatar.BeatPose.UpdateTransforms(l_HP, l_LP, l_RP, l_HR, l_LR, l_RR);
-                        l_Avatar.BeatPose.UpdateBodyPosition();
                     }
                     else
                     {

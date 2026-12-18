@@ -20,10 +20,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private int m_CurrentScore;
         private int m_CurrentCombo;
+        private int m_CurrentMaxCombo;
         private float m_CurrentAccuracy = 100f;
         private int m_CurrentMisses;
         private bool m_CurrentFullCombo = true;
         private bool m_CurrentFailed;
+        private bool m_DidSpectateThisLevel;
         private bool m_ScoreDirty;
         private float m_LastSentTime;
         private Coroutine m_HookCoroutine;
@@ -49,6 +51,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         internal static bool BypassNextFailIntercept { get; private set; }
         internal static GameplaySync ActiveSpectator { get; private set; }
         internal bool IsSpectating { get; private set; }
+        internal bool IsSpectatingPlaying
+            => IsSpectating && (m_SpectatingGameplayManager == null || m_SpectatingGameplayManager._gameState == StandardLevelGameplayManager.GameState.Playing);
 
         public bool ConsumeReturnedFromCoopMatch()
         {
@@ -279,10 +283,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_WasInCoopMatch = true;
             m_CurrentScore = 0;
             m_CurrentCombo = 0;
+            m_CurrentMaxCombo = 0;
             m_CurrentAccuracy = 100f;
             m_CurrentMisses = 0;
             m_CurrentFullCombo = true;
             m_CurrentFailed = false;
+            m_DidSpectateThisLevel = false;
             ResetSpectatorState();
             m_ScoreDirty = false;
             m_LastSentTime = 0f;
@@ -309,6 +315,20 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (p_Completion?.Results == null)
                 return;
+
+            if (m_DidSpectateThisLevel)
+            {
+                m_DidSpectateThisLevel = false;
+                m_LobbyManager.NotifySongFinished(
+                    m_CurrentScore,
+                    m_CurrentMaxCombo,
+                    m_CurrentAccuracy,
+                    m_CurrentMisses,
+                    m_CurrentFullCombo,
+                    false
+                );
+                return;
+            }
 
             var l_Res = p_Completion.Results;
             var l_Score = l_Res.score.modified > 0 ? l_Res.score.modified : l_Res.score.multiplied;
@@ -494,6 +514,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             ActiveSpectator = this;
             m_SpectatingGameplayManager = p_GameplayManager;
             m_CurrentFailed = true;
+            m_DidSpectateThisLevel = true;
             m_SpectateTargetSteamId = l_Target.SteamId.m_SteamID;
             m_SpectateNoAliveSince = -1f;
             m_ScoreDirty = false;
@@ -512,27 +533,40 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 if (m_GameEnergyCounter != null)
                     m_GameEnergyCounter.enabled = false;
 
-                var l_SaberMgr = Resources.FindObjectsOfTypeAll<SaberManager>().FirstOrDefault();
+                var l_SaberMgr = Resources.FindObjectsOfTypeAll<SaberManager>()
+                    .FirstOrDefault(s => s != null && s.gameObject.activeInHierarchy)
+                    ?? Resources.FindObjectsOfTypeAll<SaberManager>().FirstOrDefault();
                 if (l_SaberMgr != null)
                 {
+                    bool l_OneSaber = l_SaberMgr._initData != null && l_SaberMgr._initData.oneSaberMode;
+                    SaberType l_OneSaberType = l_OneSaber ? l_SaberMgr._initData.oneSaberType : SaberType.SaberA;
+
                     l_SaberMgr.enabled = true;
-                    if (l_SaberMgr._leftSaber != null)
+                    if (l_SaberMgr._leftSaber != null && (!l_OneSaber || l_SaberMgr._leftSaber.saberType == l_OneSaberType))
                     {
                         l_SaberMgr._leftSaber.transform.SetParent(null, true);
                         l_SaberMgr._leftSaber.gameObject.SetActive(true);
                     }
-                    if (l_SaberMgr._rightSaber != null)
+                    if (l_SaberMgr._rightSaber != null && (!l_OneSaber || l_SaberMgr._rightSaber.saberType == l_OneSaberType))
                     {
                         l_SaberMgr._rightSaber.transform.SetParent(null, true);
                         l_SaberMgr._rightSaber.gameObject.SetActive(true);
                     }
                 }
 
-                var l_ObstacleInt = Resources.FindObjectsOfTypeAll<PlayerHeadAndObstacleInteraction>().FirstOrDefault();
+                var l_ObstacleInt = Resources.FindObjectsOfTypeAll<PlayerHeadAndObstacleInteraction>()
+                    .FirstOrDefault(o => o != null && o.gameObject.activeInHierarchy)
+                    ?? Resources.FindObjectsOfTypeAll<PlayerHeadAndObstacleInteraction>().FirstOrDefault();
                 if (l_ObstacleInt != null)
+                {
+                    l_ObstacleInt._intersectingObstacles?.Clear();
+                    l_ObstacleInt._prevFrameNumberOfIntersectingObstaclesCount = 0;
                     l_ObstacleInt.enabled = false;
+                }
 
-                var l_EnergyUi = Resources.FindObjectsOfTypeAll<GameEnergyUIPanel>().FirstOrDefault();
+                var l_EnergyUi = Resources.FindObjectsOfTypeAll<GameEnergyUIPanel>()
+                    .FirstOrDefault(e => e != null && e.gameObject.activeInHierarchy)
+                    ?? Resources.FindObjectsOfTypeAll<GameEnergyUIPanel>().FirstOrDefault();
                 if (l_EnergyUi != null)
                     l_EnergyUi.gameObject.SetActive(false);
             }
@@ -799,6 +833,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_CurrentFullCombo = false;
 
             m_CurrentCombo = p_Combo;
+            if (p_Combo > m_CurrentMaxCombo)
+                m_CurrentMaxCombo = p_Combo;
             TryBroadcastScore();
         }
 
