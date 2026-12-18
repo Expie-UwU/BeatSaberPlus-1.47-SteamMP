@@ -1284,8 +1284,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (!IsHost)
             {
                 var l_CountdownStr = SteamMatchmaking.GetLobbyData(LobbyId, KeyCountdown);
-                bool l_NewCounting = !string.IsNullOrEmpty(l_CountdownStr) && int.TryParse(l_CountdownStr, out int l_Val) && l_Val > 0;
-                int l_NewSec = l_NewCounting ? int.Parse(l_CountdownStr) : 0;
+                int l_ParsedSec = 0;
+                bool l_NewCounting = !string.IsNullOrEmpty(l_CountdownStr) && int.TryParse(l_CountdownStr, out l_ParsedSec) && l_ParsedSec > 0;
+                int l_NewSec = l_NewCounting ? l_ParsedSec : 0;
                 if (IsCountingDown != l_NewCounting || CountdownSecondsLeft != l_NewSec)
                 {
                     IsCountingDown = l_NewCounting;
@@ -1348,17 +1349,25 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 {
                     var l_MemberId = SteamMatchmaking.GetLobbyMemberByIndex(LobbyId, l_I);
                     var l_ReadyStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyReady);
-                    bool l_Ready = l_ReadyStr == "1";
                     var l_HasStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyHasSong);
-                    bool l_HasSong = string.IsNullOrEmpty(l_HasStr) || l_HasStr == "1";
 
-                    if (!l_Old.TryGetValue(l_MemberId.m_SteamID, out var l_State))
+                    bool l_IsNew = !l_Old.TryGetValue(l_MemberId.m_SteamID, out var l_State);
+                    if (l_IsNew)
                     {
-                        l_State = new LobbyMemberState { SteamId = l_MemberId };
+                        l_State = new LobbyMemberState
+                        {
+                            SteamId = l_MemberId,
+                            IsReady = l_ReadyStr == "1",
+                            HasSong = string.IsNullOrEmpty(l_HasStr) || l_HasStr == "1"
+                        };
                         l_Changed = true;
                         if (l_MemberId.m_SteamID != l_LocalId)
                             l_NewJoiners.Add(l_MemberId);
                     }
+
+                    // Only overwrite P2P-synced Ready/HasSong when Steam has actually replicated a value
+                    bool l_Ready = !string.IsNullOrEmpty(l_ReadyStr) ? l_ReadyStr == "1" : l_State.IsReady;
+                    bool l_HasSong = !string.IsNullOrEmpty(l_HasStr) ? l_HasStr == "1" : l_State.HasSong;
 
                     var l_Name = SteamFriends.GetFriendPersonaName(l_MemberId);
                     bool l_IsHost = l_MemberId == l_Owner;

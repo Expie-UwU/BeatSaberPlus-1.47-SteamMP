@@ -29,6 +29,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIPrimaryButton m_StartBtn;
 
         private string m_LastCoverLevelId;
+        private bool m_IsActivated;
+        private string m_PendingStartRequestSender;
+        private string m_PendingStartRequestSong;
 
         protected override sealed void OnViewCreation()
         {
@@ -103,16 +106,27 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         protected override sealed void OnViewActivation()
         {
+            m_IsActivated = true;
             CloseAllModals();
             if (CGroup != null)
                 CGroup.blocksRaycasts = true;
 
             RefreshUI();
             SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
+
+            if (!string.IsNullOrEmpty(m_PendingStartRequestSender))
+            {
+                var l_Sender = m_PendingStartRequestSender;
+                var l_Song = m_PendingStartRequestSong;
+                m_PendingStartRequestSender = null;
+                m_PendingStartRequestSong = null;
+                ShowStartRequestModalImmediate(l_Sender, l_Song);
+            }
         }
 
         protected override sealed void OnViewDeactivation()
         {
+            m_IsActivated = false;
             CloseAllModals();
             if (CGroup != null)
                 CGroup.blocksRaycasts = true;
@@ -120,7 +134,25 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
         }
 
+        internal void QueueStartRequestModal(string p_SenderName, string p_SongName)
+        {
+            m_PendingStartRequestSender = p_SenderName;
+            m_PendingStartRequestSong = p_SongName;
+
+            if (m_IsActivated && isActiveAndEnabled)
+            {
+                m_PendingStartRequestSender = null;
+                m_PendingStartRequestSong = null;
+                ShowStartRequestModalImmediate(p_SenderName, p_SongName);
+            }
+        }
+
         internal void ShowStartRequestModal(string p_SenderName, string p_SongName)
+        {
+            QueueStartRequestModal(p_SenderName, p_SongName);
+        }
+
+        private void ShowStartRequestModalImmediate(string p_SenderName, string p_SongName)
         {
             CloseAllModals();
             if (CGroup != null)
