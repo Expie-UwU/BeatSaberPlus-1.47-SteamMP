@@ -51,6 +51,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public Vector3 TargetRightPos = new Vector3(0.25f, 1.0f, 0.35f);
             public Quaternion TargetRightRot = Quaternion.identity;
             public bool HasPose;
+            public bool NeedsSnapPose;
+            public int LastPoseFrame = -1;
             public string AppliedSkinSignature;
             public Color AppliedLeftColor = Color.clear;
             public Color AppliedRightColor = Color.clear;
@@ -107,6 +109,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 && l_Avatar.LeftHand != null
                 && l_Avatar.RightHand != null)
             {
+                // Advance interpolation here once per frame so SaberManager.Update never trails AvatarPump.Update by 1 frame.
+                StepAvatarPose(l_Avatar, Mathf.Clamp01(Time.deltaTime * LerpSpeed));
+
                 p_LeftPos = l_Avatar.LeftHand.position;
                 p_LeftRot = l_Avatar.LeftHand.rotation;
                 p_RightPos = l_Avatar.RightHand.position;
@@ -294,7 +299,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             try
             {
                 var l_Visual = Resources.FindObjectsOfTypeAll<BeatAvatarVisualController>()
-                    .FirstOrDefault(x => x != null && x._avatarData != null);
+                    .FirstOrDefault(x => x != null && !IsRemoteAvatarObject(x.gameObject) && x._avatarData != null);
 
                 if (l_Visual != null && l_Visual._avatarData != null)
                 {
@@ -805,23 +810,51 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
+        private static bool IsFinite(float p_V)
+            => !float.IsNaN(p_V) && !float.IsInfinity(p_V);
+
+        private static bool IsFinite(Vector3 p_V)
+            => IsFinite(p_V.x) && IsFinite(p_V.y) && IsFinite(p_V.z);
+
+        private static bool IsValidQuaternion(Quaternion p_Q)
+        {
+            if (!IsFinite(p_Q.x) || !IsFinite(p_Q.y) || !IsFinite(p_Q.z) || !IsFinite(p_Q.w))
+                return false;
+            float l_MagSq = p_Q.x * p_Q.x + p_Q.y * p_Q.y + p_Q.z * p_Q.z + p_Q.w * p_Q.w;
+            return l_MagSq > 0.0001f && l_MagSq < 100f;
+        }
+
         private void HandleAvatarPoseReceived(CSteamID p_Sender, AvatarPosePacket p_Pose)
         {
-            if (!m_IsPlaying)
+            if (!m_IsPlaying || p_Pose == null)
                 return;
 
             if (!m_Avatars.TryGetValue(p_Sender.m_SteamID, out var l_Avatar))
                 return;
 
-            l_Avatar.TargetHeadPos = new Vector3(p_Pose.hx, p_Pose.hy, p_Pose.hz);
-            l_Avatar.TargetHeadRot = new Quaternion(p_Pose.hrx, p_Pose.hry, p_Pose.hrz, p_Pose.hrw);
-            l_Avatar.TargetLeftPos = new Vector3(p_Pose.lx, p_Pose.ly, p_Pose.lz);
-            l_Avatar.TargetLeftRot = new Quaternion(p_Pose.lrx, p_Pose.lry, p_Pose.lrz, p_Pose.lrw);
-            l_Avatar.TargetRightPos = new Vector3(p_Pose.rx, p_Pose.ry, p_Pose.rz);
-            l_Avatar.TargetRightRot = new Quaternion(p_Pose.rrx, p_Pose.rry, p_Pose.rrz, p_Pose.rrw);
+            var l_HP = new Vector3(p_Pose.hx, p_Pose.hy, p_Pose.hz);
+            var l_HR = new Quaternion(p_Pose.hrx, p_Pose.hry, p_Pose.hrz, p_Pose.hrw);
+            var l_LP = new Vector3(p_Pose.lx, p_Pose.ly, p_Pose.lz);
+            var l_LR = new Quaternion(p_Pose.lrx, p_Pose.lry, p_Pose.lrz, p_Pose.lrw);
+            var l_RP = new Vector3(p_Pose.rx, p_Pose.ry, p_Pose.rz);
+            var l_RR = new Quaternion(p_Pose.rrx, p_Pose.rry, p_Pose.rrz, p_Pose.rrw);
+
+            if (!IsFinite(l_HP) || !IsFinite(l_LP) || !IsFinite(l_RP)
+                || !IsValidQuaternion(l_HR) || !IsValidQuaternion(l_LR) || !IsValidQuaternion(l_RR))
+            {
+                return;
+            }
+
+            l_Avatar.TargetHeadPos = l_HP;
+            l_Avatar.TargetHeadRot = Quaternion.Normalize(l_HR);
+            l_Avatar.TargetLeftPos = l_LP;
+            l_Avatar.TargetLeftRot = Quaternion.Normalize(l_LR);
+            l_Avatar.TargetRightPos = l_RP;
+            l_Avatar.TargetRightRot = Quaternion.Normalize(l_RR);
             if (!l_Avatar.HasPose)
             {
                 l_Avatar.HasPose = true;
+                l_Avatar.NeedsSnapPose = true;
                 CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                 {
                     if (l_Avatar.LeftTrail != null)
@@ -838,12 +871,60 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
+        private static void StepAvatarPose(RemoteAvatar p_Avatar, float p_T)
+        {
+            if (p_Avatar == null || !p_Avatar.HasPose || p_Avatar.Head == null || p_Avatar.LeftHand == null || p_Avatar.RightHand == null)
+                return;
+
+            int l_Frame = Time.frameCount;
+            if (p_Avatar.LastPoseFrame == l_Frame)
+                return;
+            p_Avatar.LastPoseFrame = l_Frame;
+
+            bool l_Snap = p_Avatar.NeedsSnapPose;
+            p_Avatar.NeedsSnapPose = false;
+
+            var l_HP = l_Snap ? p_Avatar.TargetHeadPos : Vector3.Lerp(p_Avatar.Head.localPosition, p_Avatar.TargetHeadPos, p_T);
+            var l_HR = l_Snap ? p_Avatar.TargetHeadRot : Quaternion.Slerp(p_Avatar.Head.localRotation, p_Avatar.TargetHeadRot, p_T);
+            var l_LP = l_Snap ? p_Avatar.TargetLeftPos : Vector3.Lerp(p_Avatar.LeftHand.localPosition, p_Avatar.TargetLeftPos, p_T);
+            var l_LR = l_Snap ? p_Avatar.TargetLeftRot : Quaternion.Slerp(p_Avatar.LeftHand.localRotation, p_Avatar.TargetLeftRot, p_T);
+            var l_RP = l_Snap ? p_Avatar.TargetRightPos : Vector3.Lerp(p_Avatar.RightHand.localPosition, p_Avatar.TargetRightPos, p_T);
+            var l_RR = l_Snap ? p_Avatar.TargetRightRot : Quaternion.Slerp(p_Avatar.RightHand.localRotation, p_Avatar.TargetRightRot, p_T);
+
+            if (p_Avatar.BeatPose != null)
+            {
+                p_Avatar.BeatPose.UpdateTransforms(l_HP, l_LP, l_RP, l_HR, l_LR, l_RR);
+            }
+            else
+            {
+                p_Avatar.Head.localPosition = l_HP;
+                p_Avatar.Head.localRotation = l_HR;
+
+                p_Avatar.LeftHand.localPosition = l_LP;
+                p_Avatar.LeftHand.localRotation = l_LR;
+
+                p_Avatar.RightHand.localPosition = l_RP;
+                p_Avatar.RightHand.localRotation = l_RR;
+
+                if (p_Avatar.Torso != null)
+                {
+                    var l_TorsoPos = new Vector3(l_HP.x, Mathf.Max(0.6f, l_HP.y - 0.48f), l_HP.z);
+                    p_Avatar.Torso.localPosition = l_TorsoPos;
+                    p_Avatar.Torso.localRotation = Quaternion.Euler(0f, l_HR.eulerAngles.y, 0f);
+                }
+            }
+        }
+
         private void OnUpdate()
         {
             if (!m_IsPlaying)
                 return;
 
-            if (m_PlayerTransforms == null && CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing)
+            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
+            if (l_Scene == CP_SDK.EGenericScene.Menu && !m_MenuLobbyVisible)
+                return;
+
+            if (m_PlayerTransforms == null && l_Scene == CP_SDK.EGenericScene.Playing)
                 m_PlayerTransforms = Resources.FindObjectsOfTypeAll<PlayerTransforms>().FirstOrDefault();
 
             if (!SuppressLocalPoseSend && Time.realtimeSinceStartup - m_LastSendTime >= SendInterval)
@@ -868,7 +949,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         rrx = l_RR.x, rry = l_RR.y, rrz = l_RR.z, rrw = l_RR.w
                     });
                 }
-                else if (CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu && Camera.main != null)
+                else if (l_Scene == CP_SDK.EGenericScene.Menu && Camera.main != null)
                 {
                     if (m_MenuLeftHand == null || !m_MenuLeftHand.isActiveAndEnabled
                         || m_MenuRightHand == null || !m_MenuRightHand.isActiveAndEnabled)
@@ -901,35 +982,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             float l_T = Mathf.Clamp01(Time.deltaTime * LerpSpeed);
             foreach (var l_Avatar in m_Avatars.Values)
             {
-                if (l_Avatar.HasPose)
-                {
-                    if (l_Avatar.BeatPose != null)
-                    {
-                        var l_HP = Vector3.Lerp(l_Avatar.Head.localPosition, l_Avatar.TargetHeadPos, l_T);
-                        var l_HR = Quaternion.Slerp(l_Avatar.Head.localRotation, l_Avatar.TargetHeadRot, l_T);
-                        var l_LP = Vector3.Lerp(l_Avatar.LeftHand.localPosition, l_Avatar.TargetLeftPos, l_T);
-                        var l_LR = Quaternion.Slerp(l_Avatar.LeftHand.localRotation, l_Avatar.TargetLeftRot, l_T);
-                        var l_RP = Vector3.Lerp(l_Avatar.RightHand.localPosition, l_Avatar.TargetRightPos, l_T);
-                        var l_RR = Quaternion.Slerp(l_Avatar.RightHand.localRotation, l_Avatar.TargetRightRot, l_T);
-
-                        l_Avatar.BeatPose.UpdateTransforms(l_HP, l_LP, l_RP, l_HR, l_LR, l_RR);
-                    }
-                    else
-                    {
-                        l_Avatar.Head.localPosition = Vector3.Lerp(l_Avatar.Head.localPosition, l_Avatar.TargetHeadPos, l_T);
-                        l_Avatar.Head.localRotation = Quaternion.Slerp(l_Avatar.Head.localRotation, l_Avatar.TargetHeadRot, l_T);
-
-                        l_Avatar.LeftHand.localPosition = Vector3.Lerp(l_Avatar.LeftHand.localPosition, l_Avatar.TargetLeftPos, l_T);
-                        l_Avatar.LeftHand.localRotation = Quaternion.Slerp(l_Avatar.LeftHand.localRotation, l_Avatar.TargetLeftRot, l_T);
-
-                        l_Avatar.RightHand.localPosition = Vector3.Lerp(l_Avatar.RightHand.localPosition, l_Avatar.TargetRightPos, l_T);
-                        l_Avatar.RightHand.localRotation = Quaternion.Slerp(l_Avatar.RightHand.localRotation, l_Avatar.TargetRightRot, l_T);
-
-                        var l_TorsoPos = new Vector3(l_Avatar.Head.localPosition.x, Mathf.Max(0.6f, l_Avatar.Head.localPosition.y - 0.48f), l_Avatar.Head.localPosition.z);
-                        l_Avatar.Torso.localPosition = l_TorsoPos;
-                        l_Avatar.Torso.localRotation = Quaternion.Euler(0f, l_Avatar.Head.localEulerAngles.y, 0f);
-                    }
-                }
+                StepAvatarPose(l_Avatar, l_T);
 
                 if (l_Avatar.NameTag != null)
                 {

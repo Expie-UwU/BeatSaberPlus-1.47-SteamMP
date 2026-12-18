@@ -398,6 +398,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_PendingBarrierDeadline = 0f;
             m_LastCheckedLevelId = null;
             m_LastPublishedHasSong = null;
+            SelectedSong = new SelectedSongInfo();
             Modifiers = new RoomModifiers();
             lock (m_Lock)
             {
@@ -914,16 +915,19 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (!IsInLobby || !SteamAPI.IsSteamRunning() || p_Skin == null)
                 return;
 
+            var l_Json = JsonConvert.SerializeObject(p_Skin);
             var l_LocalId = SteamUser.GetSteamID().m_SteamID;
             lock (m_Lock)
             {
                 if (m_Members.TryGetValue(l_LocalId, out var l_State))
+                {
                     l_State.AvatarSkin = p_Skin;
+                    l_State.AvatarSkinSignature = l_Json;
+                }
             }
 
             try
             {
-                var l_Json = JsonConvert.SerializeObject(p_Skin);
                 SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyAvatarSkin, l_Json);
             }
             catch { }
@@ -940,6 +944,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     case EPacketType.ReadyState:
                         {
                             var l_Pkt = JsonConvert.DeserializeObject<ReadyStatePacket>(p_Envelope.Payload);
+                            if (l_Pkt == null)
+                                break;
                             lock (m_Lock)
                             {
                                 if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
@@ -960,14 +966,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     case EPacketType.SongSelect:
                         {
+                            var l_Pkt = JsonConvert.DeserializeObject<SongSelectPacket>(p_Envelope.Payload);
+                            if (l_Pkt == null)
+                                break;
                             if (IsHost && IsCountingDown)
                                 CancelMatchCountdown("Cancelled (song changed)");
-                            var l_Pkt = JsonConvert.DeserializeObject<SongSelectPacket>(p_Envelope.Payload);
                             SelectedSong = new SelectedSongInfo
                             {
-                                LevelId = l_Pkt.LevelId,
-                                SongName = l_Pkt.SongName,
-                                CharacteristicSerializedName = l_Pkt.CharacteristicSerializedName,
+                                LevelId = l_Pkt.LevelId ?? string.Empty,
+                                SongName = string.IsNullOrEmpty(l_Pkt.SongName) ? (l_Pkt.LevelId ?? "Unknown") : l_Pkt.SongName,
+                                CharacteristicSerializedName = string.IsNullOrEmpty(l_Pkt.CharacteristicSerializedName) ? "Standard" : l_Pkt.CharacteristicSerializedName,
                                 Difficulty = l_Pkt.Difficulty
                             };
                             if (!IsHost && l_Pkt.Modifiers != null)
@@ -989,6 +997,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     case EPacketType.StartSong:
                         {
                             var l_Pkt = JsonConvert.DeserializeObject<StartSongPacket>(p_Envelope.Payload);
+                            if (l_Pkt == null)
+                                break;
                             ResetLiveScores();
                             StatusMessage = $"Starting {l_Pkt.SongName}...";
                             OnStateChanged?.Invoke();
@@ -999,6 +1009,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     case EPacketType.ScoreUpdate:
                         {
                             var l_Pkt = JsonConvert.DeserializeObject<ScoreUpdatePacket>(p_Envelope.Payload);
+                            if (l_Pkt == null)
+                                break;
                             lock (m_Lock)
                             {
                                 if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
@@ -1018,6 +1030,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     case EPacketType.SongFinished:
                         {
                             var l_Pkt = JsonConvert.DeserializeObject<SongFinishedPacket>(p_Envelope.Payload);
+                            if (l_Pkt == null)
+                                break;
                             lock (m_Lock)
                             {
                                 if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
@@ -1236,62 +1250,83 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         {
             if (p_Callback.m_ulSteamIDLobby == LobbyId.m_SteamID)
             {
-                ReadLobbySongMetadata();
-                RefreshMembers();
+                bool l_MetaChanged = ReadLobbySongMetadata();
+                RefreshMembers(l_MetaChanged);
             }
         }
 
-        private void ReadLobbySongMetadata()
+        private bool ReadLobbySongMetadata()
         {
             if (!IsInLobby)
-                return;
+                return false;
 
-            var l_LevelId = SteamMatchmaking.GetLobbyData(LobbyId, KeyLevelId);
-            if (string.IsNullOrEmpty(l_LevelId))
-                return;
+            bool l_Changed = false;
 
-            var l_SongName = SteamMatchmaking.GetLobbyData(LobbyId, KeySongName);
-            var l_Char = SteamMatchmaking.GetLobbyData(LobbyId, KeyCharacteristic);
-            int.TryParse(SteamMatchmaking.GetLobbyData(LobbyId, KeyDifficulty), out int l_Diff);
             var l_ModsJson = SteamMatchmaking.GetLobbyData(LobbyId, KeyModifiers);
             if (!string.IsNullOrEmpty(l_ModsJson))
             {
                 try
                 {
-                    var l_Parsed = JsonConvert.DeserializeObject<RoomModifiers>(l_ModsJson);
-                    if (l_Parsed != null)
-                        Modifiers = l_Parsed;
+                    var l_CurModsJson = Modifiers != null ? JsonConvert.SerializeObject(Modifiers) : string.Empty;
+                    if (l_ModsJson != l_CurModsJson)
+                    {
+                        var l_Parsed = JsonConvert.DeserializeObject<RoomModifiers>(l_ModsJson);
+                        if (l_Parsed != null)
+                        {
+                            Modifiers = l_Parsed;
+                            l_Changed = true;
+                        }
+                    }
                 }
                 catch { }
             }
 
-            SelectedSong = new SelectedSongInfo
-            {
-                LevelId = l_LevelId,
-                SongName = string.IsNullOrEmpty(l_SongName) ? l_LevelId : l_SongName,
-                CharacteristicSerializedName = string.IsNullOrEmpty(l_Char) ? "Standard" : l_Char,
-                Difficulty = l_Diff
-            };
-            UpdateLocalHasSong();
-
             if (!IsHost)
             {
                 var l_CountdownStr = SteamMatchmaking.GetLobbyData(LobbyId, KeyCountdown);
-                if (!string.IsNullOrEmpty(l_CountdownStr) && int.TryParse(l_CountdownStr, out int l_Val) && l_Val > 0)
+                bool l_NewCounting = !string.IsNullOrEmpty(l_CountdownStr) && int.TryParse(l_CountdownStr, out int l_Val) && l_Val > 0;
+                int l_NewSec = l_NewCounting ? int.Parse(l_CountdownStr) : 0;
+                if (IsCountingDown != l_NewCounting || CountdownSecondsLeft != l_NewSec)
                 {
-                    IsCountingDown = true;
-                    CountdownSecondsLeft = l_Val;
-                    StatusMessage = $"Host starting in {l_Val}...";
-                }
-                else
-                {
-                    IsCountingDown = false;
-                    CountdownSecondsLeft = 0;
+                    IsCountingDown = l_NewCounting;
+                    CountdownSecondsLeft = l_NewSec;
+                    if (l_NewCounting)
+                        StatusMessage = $"Host starting in {l_NewSec}...";
+                    l_Changed = true;
                 }
             }
+
+            var l_LevelId = SteamMatchmaking.GetLobbyData(LobbyId, KeyLevelId);
+            if (string.IsNullOrEmpty(l_LevelId))
+                return l_Changed;
+
+            var l_SongName = SteamMatchmaking.GetLobbyData(LobbyId, KeySongName);
+            var l_Char = SteamMatchmaking.GetLobbyData(LobbyId, KeyCharacteristic);
+            int.TryParse(SteamMatchmaking.GetLobbyData(LobbyId, KeyDifficulty), out int l_Diff);
+
+            var l_ResolvedName = string.IsNullOrEmpty(l_SongName) ? l_LevelId : l_SongName;
+            var l_ResolvedChar = string.IsNullOrEmpty(l_Char) ? "Standard" : l_Char;
+
+            if (SelectedSong.LevelId != l_LevelId
+                || SelectedSong.SongName != l_ResolvedName
+                || SelectedSong.CharacteristicSerializedName != l_ResolvedChar
+                || SelectedSong.Difficulty != l_Diff)
+            {
+                SelectedSong = new SelectedSongInfo
+                {
+                    LevelId = l_LevelId,
+                    SongName = l_ResolvedName,
+                    CharacteristicSerializedName = l_ResolvedChar,
+                    Difficulty = l_Diff
+                };
+                l_Changed = true;
+            }
+
+            UpdateLocalHasSong();
+            return l_Changed;
         }
 
-        private void RefreshMembers()
+        private void RefreshMembers(bool p_ForceNotify = true)
         {
             if (!IsInLobby)
                 return;
@@ -1300,10 +1335,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             var l_Count = SteamMatchmaking.GetNumLobbyMembers(LobbyId);
             var l_NewJoiners = new List<CSteamID>();
             var l_LocalId = SteamUser.GetSteamID().m_SteamID;
+            bool l_Changed = p_ForceNotify;
 
             lock (m_Lock)
             {
                 var l_Old = new Dictionary<ulong, LobbyMemberState>(m_Members);
+                if (l_Old.Count != l_Count)
+                    l_Changed = true;
                 m_Members.Clear();
 
                 for (int l_I = 0; l_I < l_Count; ++l_I)
@@ -1317,12 +1355,18 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     if (!l_Old.TryGetValue(l_MemberId.m_SteamID, out var l_State))
                     {
                         l_State = new LobbyMemberState { SteamId = l_MemberId };
+                        l_Changed = true;
                         if (l_MemberId.m_SteamID != l_LocalId)
                             l_NewJoiners.Add(l_MemberId);
                     }
 
-                    l_State.Name = SteamFriends.GetFriendPersonaName(l_MemberId);
-                    l_State.IsHost = l_MemberId == l_Owner;
+                    var l_Name = SteamFriends.GetFriendPersonaName(l_MemberId);
+                    bool l_IsHost = l_MemberId == l_Owner;
+                    if (l_State.Name != l_Name || l_State.IsHost != l_IsHost || l_State.IsReady != l_Ready || l_State.HasSong != l_HasSong)
+                        l_Changed = true;
+
+                    l_State.Name = l_Name;
+                    l_State.IsHost = l_IsHost;
                     l_State.IsReady = l_Ready;
                     l_State.HasSong = l_HasSong;
 
@@ -1336,6 +1380,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             {
                                 l_State.AvatarSkin = l_ParsedSkin;
                                 l_State.AvatarSkinSignature = l_SkinJson;
+                                l_Changed = true;
                             }
                         }
                         catch { }
@@ -1355,7 +1400,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 }, true);
             }
 
-            OnStateChanged?.Invoke();
+            if (l_Changed)
+                OnStateChanged?.Invoke();
         }
 
     }

@@ -117,4 +117,11 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
+
+    [HarmonyPatch(typeof(MissedNoteEffectSpawner), nameof(MissedNoteEffectSpawner.HandleNoteWasMissed))]
+    internal static class PMissedNoteEffectSpawner_SpectateIgnoreMissed
+    {
+        private static bool Prefix()
+            => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
 }

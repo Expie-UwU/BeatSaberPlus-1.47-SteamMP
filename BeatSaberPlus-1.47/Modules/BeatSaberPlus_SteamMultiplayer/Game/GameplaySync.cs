@@ -44,6 +44,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private Vector3 m_SavedCenterPos;
         private Quaternion m_SavedCenterRot;
         private bool m_HasSavedCenter;
+        private Saber m_SavedLeftSaber;
+        private Transform m_SavedLeftSaberParent;
+        private Saber m_SavedRightSaber;
+        private Transform m_SavedRightSaberParent;
         private static Func<KeyCode, bool> s_GetKeyDown;
         private static bool s_CheckedInputType;
 
@@ -478,6 +482,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_HasSavedCenter = false;
             }
 
+            if (m_SavedLeftSaber != null && m_SavedLeftSaber && m_SavedLeftSaberParent != null && m_SavedLeftSaberParent)
+                m_SavedLeftSaber.transform.SetParent(m_SavedLeftSaberParent, true);
+            m_SavedLeftSaber = null;
+            m_SavedLeftSaberParent = null;
+
+            if (m_SavedRightSaber != null && m_SavedRightSaber && m_SavedRightSaberParent != null && m_SavedRightSaberParent)
+                m_SavedRightSaber.transform.SetParent(m_SavedRightSaberParent, true);
+            m_SavedRightSaber = null;
+            m_SavedRightSaberParent = null;
+
             if (SteamMultiplayer.Instance?.AvatarSync != null)
             {
                 SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = false;
@@ -544,12 +558,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     l_SaberMgr.enabled = true;
                     if (l_SaberMgr._leftSaber != null && (!l_OneSaber || l_SaberMgr._leftSaber.saberType == l_OneSaberType))
                     {
-                        l_SaberMgr._leftSaber.transform.SetParent(null, true);
+                        m_SavedLeftSaber = l_SaberMgr._leftSaber;
+                        m_SavedLeftSaberParent = l_SaberMgr._leftSaber.transform.parent;
+                        l_SaberMgr._leftSaber.transform.SetParent(l_SaberMgr.transform, true);
                         l_SaberMgr._leftSaber.gameObject.SetActive(true);
                     }
                     if (l_SaberMgr._rightSaber != null && (!l_OneSaber || l_SaberMgr._rightSaber.saberType == l_OneSaberType))
                     {
-                        l_SaberMgr._rightSaber.transform.SetParent(null, true);
+                        m_SavedRightSaber = l_SaberMgr._rightSaber;
+                        m_SavedRightSaberParent = l_SaberMgr._rightSaber.transform.parent;
+                        l_SaberMgr._rightSaber.transform.SetParent(l_SaberMgr.transform, true);
                         l_SaberMgr._rightSaber.gameObject.SetActive(true);
                     }
                 }

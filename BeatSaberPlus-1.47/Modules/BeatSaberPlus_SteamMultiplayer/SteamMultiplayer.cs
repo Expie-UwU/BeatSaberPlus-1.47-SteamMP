@@ -271,7 +271,31 @@ namespace ChatPlexMod_SteamMultiplayer
                     return;
                 }
 
+                bool l_WasSelectingSolo = IsSelectingSongInSolo;
                 IsSelectingSongInSolo = false;
+
+                var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                if (l_GameMFC != null
+                    && l_GameMFC._soloFreePlayFlowCoordinator != null
+                    && l_GameMFC._childFlowCoordinator == l_GameMFC._soloFreePlayFlowCoordinator)
+                {
+                    Patches.SoloPickerHelper.StopSongPreview();
+                    Patches.SoloPickerHelper.RestoreDetailViewActionButton();
+                    l_GameMFC.DismissFlowCoordinator(
+                        l_GameMFC._soloFreePlayFlowCoordinator,
+                        HMUI.ViewController.AnimationDirection.Horizontal,
+                        () => PresentLobby(() => m_LobbyView?.ShowStartRequestModal(p_SenderName, p_SongName)),
+                        true
+                    );
+                    return;
+                }
+
+                if (l_WasSelectingSolo)
+                {
+                    Patches.SoloPickerHelper.StopSongPreview();
+                    Patches.SoloPickerHelper.RestoreDetailViewActionButton();
+                }
+
                 PresentLobby(() => m_LobbyView?.ShowStartRequestModal(p_SenderName, p_SongName));
             });
         }
@@ -407,7 +431,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameObject.DontDestroyOnLoad(m_RankRoot);
 
                 m_RankPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRankHUD", m_RankRoot);
-                m_RankPanel.SetSize(new Vector2(68f, 16f));
+                m_RankPanel.SetSize(new Vector2(104f, 18f));
                 m_RankPanel.SetTransformDirect(new Vector3(0f, 2.85f, 4.8f), new Vector3(-16f, 0f, 0f));
                 m_RankPanel.SetBackground(false);
                 m_RankPanel.SetRadius(140f);
