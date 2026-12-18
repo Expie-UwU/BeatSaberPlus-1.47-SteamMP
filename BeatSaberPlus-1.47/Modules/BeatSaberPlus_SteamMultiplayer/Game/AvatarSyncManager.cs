@@ -470,6 +470,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 else if (l_RenderVisible)
                 {
                     var l_Avatar = CreateAvatarObject(l_Member, l_Pos, l_Rot);
+                    if (l_Avatar.LeftTrail != null && l_Avatar.LeftTrail.transform.parent != null)
+                        l_Avatar.LeftTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
+                    if (l_Avatar.RightTrail != null && l_Avatar.RightTrail.transform.parent != null)
+                        l_Avatar.RightTrail.transform.parent.gameObject.SetActive(!l_IsSpectated);
                     m_Avatars[l_Member.SteamId.m_SteamID] = l_Avatar;
                 }
             }

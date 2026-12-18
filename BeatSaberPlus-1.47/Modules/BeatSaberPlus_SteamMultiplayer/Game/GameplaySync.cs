@@ -36,7 +36,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private StandardLevelGameplayManager m_SpectatingGameplayManager;
         private ulong m_SpectateTargetSteamId;
+        private int m_LastSpectateTargetCount;
         private float m_SpectateNoAliveSince = -1f;
+        private VRCenterAdjust m_SavedCenterAdjust;
+        private Vector3 m_SavedCenterPos;
+        private Quaternion m_SavedCenterRot;
+        private bool m_HasSavedCenter;
         private static Func<KeyCode, bool> s_GetKeyDown;
         private static bool s_CheckedInputType;
 
@@ -438,7 +443,20 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             ActiveSpectator = null;
             m_SpectatingGameplayManager = null;
             m_SpectateTargetSteamId = 0;
+            m_LastSpectateTargetCount = 0;
             m_SpectateNoAliveSince = -1f;
+
+            if (m_HasSavedCenter)
+            {
+                if (m_SavedCenterAdjust != null && m_SavedCenterAdjust)
+                {
+                    m_SavedCenterAdjust.transform.position = m_SavedCenterPos;
+                    m_SavedCenterAdjust.transform.rotation = m_SavedCenterRot;
+                    m_SavedCenterAdjust.enabled = true;
+                }
+                m_SavedCenterAdjust = null;
+                m_HasSavedCenter = false;
+            }
 
             if (SteamMultiplayer.Instance?.AvatarSync != null)
             {
@@ -543,14 +561,23 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             Vector3 l_SpecOrigin = new Vector3(0.85f, 0.45f, -2.35f);
             Quaternion l_SpecRot = Quaternion.identity;
 
-            var l_CenterAdjust = Resources.FindObjectsOfTypeAll<VRCenterAdjust>().FirstOrDefault();
+            var l_CenterAdjust = Resources.FindObjectsOfTypeAll<VRCenterAdjust>()
+                .FirstOrDefault(c => c != null && c.gameObject.activeInHierarchy);
             if (l_CenterAdjust != null)
             {
+                if (!m_HasSavedCenter)
+                {
+                    m_SavedCenterAdjust = l_CenterAdjust;
+                    m_SavedCenterPos = l_CenterAdjust.transform.position;
+                    m_SavedCenterRot = l_CenterAdjust.transform.rotation;
+                    m_HasSavedCenter = true;
+                }
                 l_CenterAdjust.enabled = false;
                 l_CenterAdjust.transform.position = l_SpecOrigin;
                 l_CenterAdjust.transform.rotation = l_SpecRot;
             }
 
+            m_LastSpectateTargetCount = p_Targets.Count;
             int l_Idx = Math.Max(0, p_Targets.FindIndex(t => t.SteamId.m_SteamID == p_Target.SteamId.m_SteamID)) + 1;
             SteamMultiplayer.Instance?.SetSpectatingState(true, p_Target.Name, l_Idx, Math.Max(1, p_Targets.Count), l_SpecOrigin, l_SpecRot);
         }
@@ -571,17 +598,24 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             ApplySpectatorTarget(l_Next, l_Targets);
         }
 
-        private static void ExitSpectatorEarly()
+        private static bool ExitSpectatorEarly()
         {
-            var l_PauseCtrl = Resources.FindObjectsOfTypeAll<PauseController>().FirstOrDefault();
+            var l_PauseCtrl = Resources.FindObjectsOfTypeAll<PauseController>()
+                .FirstOrDefault(c => c != null && c.gameObject.activeInHierarchy);
             if (l_PauseCtrl != null)
             {
                 l_PauseCtrl.HandlePauseMenuManagerDidPressMenuButton();
-                return;
+                return true;
             }
 
             var l_PauseMenu = Resources.FindObjectsOfTypeAll<PauseMenuManager>().FirstOrDefault();
-            l_PauseMenu?.MenuButtonPressed();
+            if (l_PauseMenu != null)
+            {
+                l_PauseMenu.MenuButtonPressed();
+                return true;
+            }
+
+            return false;
         }
 
         internal void CompleteSpectatingAsFail(StandardLevelGameplayManager p_GameplayManager)
@@ -618,6 +652,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 yield return null;
                 if (!IsSpectating)
                     yield break;
+
+                // Ignore spectator triggers/keys and auto-fail while the native Pause menu is open
+                if (m_SpectatingGameplayManager != null && m_SpectatingGameplayManager._gameState != StandardLevelGameplayManager.GameState.Playing)
+                {
+                    l_PrevRightTrigger = false;
+                    l_LeftTriggerHoldTime = 0f;
+                    continue;
+                }
 
                 if (l_LeftCtrl == null || !l_LeftCtrl || l_RightCtrl == null || !l_RightCtrl)
                 {
@@ -659,19 +701,17 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     CycleSpectateTarget(-1);
 
                 // Early exit: Hold Left Trigger >= 0.8s, Backspace, or native Pause -> Menu
-                if (l_KeyExit)
-                {
-                    ExitSpectatorEarly();
+                if (l_KeyExit && ExitSpectatorEarly())
                     yield break;
-                }
 
                 if (l_LeftCtrl != null && l_LeftCtrl.triggerValue > 0.75f)
                 {
                     l_LeftTriggerHoldTime += Time.unscaledDeltaTime;
                     if (l_LeftTriggerHoldTime >= 0.8f)
                     {
-                        ExitSpectatorEarly();
-                        yield break;
+                        l_LeftTriggerHoldTime = 0f;
+                        if (ExitSpectatorEarly())
+                            yield break;
                     }
                 }
                 else
@@ -702,6 +742,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                             var l_Next = l_Targets.OrderByDescending(t => t.LiveScore).First();
                             m_SpectateTargetSteamId = l_Next.SteamId.m_SteamID;
                             ApplySpectatorTarget(l_Next, l_Targets);
+                        }
+                        else if (l_Targets.Count != m_LastSpectateTargetCount)
+                        {
+                            ApplySpectatorTarget(l_Current, l_Targets);
                         }
                     }
                 }
