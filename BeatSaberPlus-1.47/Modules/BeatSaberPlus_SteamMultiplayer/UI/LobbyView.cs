@@ -120,7 +120,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 var l_Song = m_PendingStartRequestSong;
                 m_PendingStartRequestSender = null;
                 m_PendingStartRequestSong = null;
-                ShowStartRequestModalImmediate(l_Sender, l_Song);
+
+                var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+                if (l_Lobby != null && l_Lobby.IsInLobby && l_Lobby.IsHost && !l_Lobby.IsCountingDown)
+                    ShowStartRequestModalImmediate(l_Sender, l_Song);
             }
         }
 

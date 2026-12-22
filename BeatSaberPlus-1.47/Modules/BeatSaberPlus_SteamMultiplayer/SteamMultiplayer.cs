@@ -173,6 +173,9 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameplaySync = null;
             }
 
+            if (Transport != null && LobbyManager != null)
+                Transport.OnPacketReceived -= LobbyManager.HandlePacket;
+
             if (LobbyManager != null)
             {
                 LobbyManager.OnStateChanged -= OnLobbyStateChanged;

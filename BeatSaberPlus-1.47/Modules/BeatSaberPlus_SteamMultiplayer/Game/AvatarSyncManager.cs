@@ -155,6 +155,23 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 GameObject.Destroy(m_PumpObject);
                 m_PumpObject = null;
             }
+
+            if (m_RedSaberMaterial != null)
+            {
+                GameObject.Destroy(m_RedSaberMaterial);
+                m_RedSaberMaterial = null;
+            }
+            if (m_BlueSaberMaterial != null)
+            {
+                GameObject.Destroy(m_BlueSaberMaterial);
+                m_BlueSaberMaterial = null;
+            }
+            if (m_HandleMaterial != null)
+            {
+                GameObject.Destroy(m_HandleMaterial);
+                m_HandleMaterial = null;
+            }
+            m_UnlitShader = null;
         }
 
         public void SetMenuLobbyVisible(bool p_Visible)
@@ -490,10 +507,23 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 ApplyAvatarTagsAndSkinsImmediate(l_Remotes);
         }
 
+        private static void DestroyRendererMaterial(Renderer p_Renderer)
+        {
+            if (p_Renderer != null && p_Renderer.sharedMaterial != null)
+                GameObject.Destroy(p_Renderer.sharedMaterial);
+        }
+
         private void DestroyAvatarEntry(ulong p_SteamId)
         {
             if (!m_Avatars.TryGetValue(p_SteamId, out var l_Avatar))
                 return;
+
+            DestroyRendererMaterial(l_Avatar.HeadRenderer);
+            DestroyRendererMaterial(l_Avatar.VisorRenderer);
+            DestroyRendererMaterial(l_Avatar.TorsoRenderer);
+            DestroyRendererMaterial(l_Avatar.LeftPalmRenderer);
+            DestroyRendererMaterial(l_Avatar.RightPalmRenderer);
+            DestroyRendererMaterial(l_Avatar.PlatformRenderer);
 
             if (l_Avatar.LeftBladeMat != null) GameObject.Destroy(l_Avatar.LeftBladeMat);
             if (l_Avatar.RightBladeMat != null) GameObject.Destroy(l_Avatar.RightBladeMat);
@@ -693,6 +723,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             foreach (var l_Kv in m_Avatars)
             {
+                DestroyRendererMaterial(l_Kv.Value.HeadRenderer);
+                DestroyRendererMaterial(l_Kv.Value.VisorRenderer);
+                DestroyRendererMaterial(l_Kv.Value.TorsoRenderer);
+                DestroyRendererMaterial(l_Kv.Value.LeftPalmRenderer);
+                DestroyRendererMaterial(l_Kv.Value.RightPalmRenderer);
+                DestroyRendererMaterial(l_Kv.Value.PlatformRenderer);
+
                 if (l_Kv.Value.LeftBladeMat != null) GameObject.Destroy(l_Kv.Value.LeftBladeMat);
                 if (l_Kv.Value.RightBladeMat != null) GameObject.Destroy(l_Kv.Value.RightBladeMat);
                 if (l_Kv.Value.LeftTrailMat != null) GameObject.Destroy(l_Kv.Value.LeftTrailMat);

@@ -317,9 +317,6 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             m_LobbyManager.SetInGame(false);
 
-            if (p_Completion?.Results == null)
-                return;
-
             if (m_DidSpectateThisLevel)
             {
                 m_DidSpectateThisLevel = false;
@@ -333,6 +330,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 );
                 return;
             }
+
+            if (p_Completion?.Results == null)
+                return;
 
             var l_Res = p_Completion.Results;
             var l_Score = l_Res.score.modified > 0 ? l_Res.score.modified : l_Res.score.multiplied;

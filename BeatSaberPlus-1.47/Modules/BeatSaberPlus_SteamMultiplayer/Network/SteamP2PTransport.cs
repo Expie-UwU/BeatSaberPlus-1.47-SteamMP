@@ -81,6 +81,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
             m_P2PSessionRequest?.Dispose();
             m_P2PSessionRequest = null;
+            m_Registered = false;
         }
 
         private void OnP2PSessionRequested(P2PSessionRequest_t p_Request)

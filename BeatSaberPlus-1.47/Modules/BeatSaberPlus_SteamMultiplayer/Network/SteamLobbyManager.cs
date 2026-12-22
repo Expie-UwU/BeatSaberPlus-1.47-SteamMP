@@ -155,10 +155,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public void Shutdown()
         {
             LeaveLobby();
+            m_LobbyCreatedCallResult?.Dispose();
+            m_LobbyCreatedCallResult = null;
             m_GameLobbyJoinRequested?.Dispose();
             m_LobbyEnter?.Dispose();
             m_LobbyChatUpdate?.Dispose();
             m_LobbyDataUpdate?.Dispose();
+            m_CallbacksRegistered = false;
         }
 
         public bool IsMember(CSteamID p_User)
@@ -462,13 +465,25 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 return;
 
             var l_LevelId = SelectedSong.LevelId ?? string.Empty;
-            if (m_LastCheckedLevelId == l_LevelId && m_LastPublishedHasSong.HasValue)
+            var l_CharName = SelectedSong.CharacteristicSerializedName ?? "Standard";
+            int l_Diff = SelectedSong.Difficulty;
+            string l_CacheKey = $"{l_LevelId}|{l_CharName}|{l_Diff}";
+
+            if (m_LastCheckedLevelId == l_CacheKey && m_LastPublishedHasSong.HasValue && m_LastPublishedHasSong.Value)
                 return;
 
-            bool l_Has = string.IsNullOrEmpty(l_LevelId)
-                || CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out _, true);
+            bool l_Has = false;
+            if (string.IsNullOrEmpty(l_LevelId))
+            {
+                l_Has = true;
+            }
+            else if (CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out var l_Level, true)
+                && CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(l_CharName, out var l_CharSO))
+            {
+                l_Has = CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)l_Diff);
+            }
 
-            m_LastCheckedLevelId = l_LevelId;
+            m_LastCheckedLevelId = l_CacheKey;
             LocalHasSong = l_Has;
 
             var l_LocalId = SteamUser.GetSteamID().m_SteamID;
@@ -999,6 +1014,20 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             var l_Pkt = JsonConvert.DeserializeObject<StartSongPacket>(p_Envelope.Payload);
                             if (l_Pkt == null)
                                 break;
+                            IsCountingDown = false;
+                            CountdownSecondsLeft = 0;
+                            if (!IsHost && l_Pkt.Modifiers != null)
+                                Modifiers = l_Pkt.Modifiers.Clone();
+                            if (!IsHost || string.IsNullOrEmpty(SelectedSong.LevelId))
+                            {
+                                SelectedSong = new SelectedSongInfo
+                                {
+                                    LevelId = l_Pkt.LevelId ?? string.Empty,
+                                    SongName = string.IsNullOrEmpty(l_Pkt.SongName) ? (l_Pkt.LevelId ?? "Unknown") : l_Pkt.SongName,
+                                    CharacteristicSerializedName = string.IsNullOrEmpty(l_Pkt.CharacteristicSerializedName) ? "Standard" : l_Pkt.CharacteristicSerializedName,
+                                    Difficulty = l_Pkt.Difficulty
+                                };
+                            }
                             ResetLiveScores();
                             StatusMessage = $"Starting {l_Pkt.SongName}...";
                             OnStateChanged?.Invoke();
@@ -1083,7 +1112,14 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                         if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
                                             l_State.LoadedMatchId = l_Pkt.MatchId;
                                     }
-                                    CheckBarrierAndSendGo(l_Pkt.MatchId);
+                                    if (m_PendingBarrierMatchId == 0 && LocalInGame)
+                                    {
+                                        Transport?.SendTo(p_Sender, EPacketType.LaunchGo, new LaunchGoPacket { MatchId = l_Pkt.MatchId }, true);
+                                    }
+                                    else
+                                    {
+                                        CheckBarrierAndSendGo(l_Pkt.MatchId);
+                                    }
                                 }
                             }
                             break;
