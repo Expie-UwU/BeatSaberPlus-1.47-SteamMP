@@ -1,40 +1,101 @@
 using CP_SDK.XUI;
+using Steamworks;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using TMPro;
+using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.UI
 {
     /// <summary>
-    /// Right-panel view showing lobby players, map availability, and last match results.
+    /// Right-panel view showing lobby players (with ping, status, hide avatar & host kick controls) and last match results.
     /// </summary>
     internal sealed class PlayersResultsView : CP_SDK.UI.ViewController<PlayersResultsView>
     {
-        private XUIText m_PlayersText;
+        private const int MaxPlayerRows = 16;
+
+        private static readonly Color s_RowBg       = new Color(0.10f, 0.12f, 0.18f, 0.65f);
+        private static readonly Color s_HiddenBtnBg = new Color(0.60f, 0.35f, 0.12f, 0.95f);
+        private static readonly Color s_NormalBtnBg = new Color(0.19f, 0.21f, 0.27f, 0.92f);
+        private static readonly Color s_KickBtnBg   = new Color(0.55f, 0.14f, 0.16f, 0.95f);
+
+        private sealed class PlayerRow
+        {
+            public XUIHLayout Root;
+            public XUIText InfoText;
+            public XUISecondaryButton HideBtn;
+            public XUISecondaryButton KickBtn;
+            public ulong SteamId;
+            public string Name;
+        }
+
+        private readonly PlayerRow[] m_PlayerRows = new PlayerRow[MaxPlayerRows];
+        private XUIText m_EmptyPlayersText;
         private XUIText m_ResultsText;
 
         protected override sealed void OnViewCreation()
         {
-            Templates.FullRectLayout(
-                Templates.TitleBar("Players & Results"),
+            var l_PlayerItems = new List<IXUIElement>(MaxPlayerRows + 1)
+            {
+                XUIText.Make("Not in a lobby.")
+                    .SetAlign(TextAlignmentOptions.TopLeft)
+                    .SetFontSize(3.2f)
+                    .Bind(ref m_EmptyPlayersText)
+            };
 
-                Templates.ScrollableInfos(26f,
-                    XUIText.Make("Not in a lobby.")
-                        .SetAlign(TextAlignmentOptions.TopLeft)
-                        .SetFontSize(3.3f)
-                        .Bind(ref m_PlayersText)
-                ),
+            for (int l_I = 0; l_I < MaxPlayerRows; ++l_I)
+            {
+                int l_Slot = l_I;
+                var l_Row = new PlayerRow();
+                m_PlayerRows[l_Slot] = l_Row;
+
+                var l_Layout = XUIHLayout.Make(
+                    XUIVLayout.Make(
+                        XUIText.Make("")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(2.75f)
+                            .Bind(ref l_Row.InfoText)
+                    )
+                    .SetWidth(76f)
+                    .SetPadding(0),
+
+                    XUISecondaryButton.Make("Hide", () => OnToggleHideClicked(l_Slot))
+                        .SetFontSize(2.35f)
+                        .SetWidth(13f)
+                        .SetHeight(4.8f)
+                        .Bind(ref l_Row.HideBtn),
+
+                    XUISecondaryButton.Make("Kick", () => OnKickClicked(l_Slot))
+                        .SetFontSize(2.35f)
+                        .SetWidth(12f)
+                        .SetHeight(4.8f)
+                        .SetBackgroundColor(s_KickBtnBg)
+                        .Bind(ref l_Row.KickBtn)
+                )
+                .SetPadding(1)
+                .SetSpacing(1f)
+                .SetBackground(true, s_RowBg, true)
+                .Bind(ref l_Row.Root);
+
+                l_PlayerItems.Add(l_Layout);
+            }
+
+            Templates.FullRectLayout(
+                Templates.TitleBar("Players & Controls"),
+
+                Templates.ScrollableInfos(30f, l_PlayerItems.ToArray()),
 
                 Templates.TitleBar("Last Match Results"),
 
-                Templates.ScrollableInfos(26f,
+                Templates.ScrollableInfos(23f,
                     XUIText.Make("No match finished yet.")
                         .SetAlign(TextAlignmentOptions.TopLeft)
-                        .SetFontSize(3.3f)
+                        .SetFontSize(3.1f)
                         .Bind(ref m_ResultsText)
                 )
             )
-            .SetSpacing(1.5f)
+            .SetSpacing(1.4f)
             .SetPadding(2)
             .SetBackground(true, null, true)
             .BuildUI(transform);
@@ -47,34 +108,120 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             RefreshUI();
         }
 
+        private void OnToggleHideClicked(int p_Slot)
+        {
+            if (p_Slot < 0 || p_Slot >= MaxPlayerRows)
+                return;
+
+            ulong l_Id = m_PlayerRows[p_Slot].SteamId;
+            if (l_Id == 0)
+                return;
+
+            SteamMultiplayer.Instance?.AvatarSync?.ToggleHidePlayer(l_Id);
+            RefreshUI();
+        }
+
+        private void OnKickClicked(int p_Slot)
+        {
+            if (p_Slot < 0 || p_Slot >= MaxPlayerRows)
+                return;
+
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost)
+                return;
+
+            ulong l_Id = m_PlayerRows[p_Slot].SteamId;
+            string l_Name = m_PlayerRows[p_Slot].Name;
+            if (l_Id == 0)
+                return;
+
+            ShowConfirmationModal(
+                $"Kick <b>{l_Name}</b> from the lobby?",
+                p_Confirmed =>
+                {
+                    if (p_Confirmed)
+                        SteamMultiplayer.Instance?.LobbyManager?.KickMember(new CSteamID(l_Id));
+                }
+            );
+        }
+
         public void RefreshUI()
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
-                if (m_PlayersText == null || m_PlayersText.Element == null)
+                if (m_EmptyPlayersText == null || m_EmptyPlayersText.Element == null)
                     return;
 
                 var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+                var l_AvatarSync = SteamMultiplayer.Instance?.AvatarSync;
                 if (l_Lobby == null || !l_Lobby.IsInLobby)
                 {
-                    m_PlayersText.SetText("Not in a lobby.");
+                    m_EmptyPlayersText.SetActive(true);
+                    m_EmptyPlayersText.SetText("Not in a lobby.");
+                    for (int l_I = 0; l_I < MaxPlayerRows; ++l_I)
+                        m_PlayerRows[l_I].Root?.SetActive(false);
+
                     m_ResultsText?.SetText("No match finished yet.");
                     return;
                 }
 
                 var l_Members = l_Lobby.GetMembersSnapshot();
+                ulong l_LocalId = SteamAPI.IsSteamRunning() ? SteamUser.GetSteamID().m_SteamID : 0;
+                bool l_LocalIsHost = l_Lobby.IsHost;
 
-                var l_PlayersSB = new StringBuilder();
-                foreach (var l_M in l_Members)
+                m_EmptyPlayersText.SetActive(l_Members.Count == 0);
+
+                for (int l_I = 0; l_I < MaxPlayerRows; ++l_I)
                 {
-                    var l_Role = l_M.IsHost ? "<color=#FFD54F>[HOST]</color>" : "<color=#AAAAAA>[CLIENT]</color>";
-                    var l_Ready = l_M.InGame
-                        ? $"<color=#55CCFF>IN GAME ({l_M.LiveAccuracy:F1}% | {l_M.LiveScore})</color>"
-                        : (l_M.IsReady ? "<color=#55FF55>READY</color>" : "<color=#FFAA00>WAIT</color>");
-                    var l_Map = l_M.HasSong ? "<color=#55FF55>[MAP OK]</color>" : "<color=#FF5555>[NO MAP]</color>";
-                    l_PlayersSB.AppendLine($"- {l_Role} <b>{l_M.Name}</b>  {l_Ready}  {l_Map}");
+                    var l_Row = m_PlayerRows[l_I];
+                    if (l_Row?.Root == null || l_Row.Root.Element == null)
+                        continue;
+
+                    if (l_I >= l_Members.Count)
+                    {
+                        l_Row.SteamId = 0;
+                        l_Row.Name = null;
+                        l_Row.Root.SetActive(false);
+                        continue;
+                    }
+
+                    var l_M = l_Members[l_I];
+                    bool l_IsLocal = l_LocalId != 0 && l_M.SteamId.m_SteamID == l_LocalId;
+                    l_Row.SteamId = l_M.SteamId.m_SteamID;
+                    l_Row.Name = l_M.Name;
+                    l_Row.Root.SetActive(true);
+
+                    string l_Role = l_M.IsHost ? "<color=#FFD54F>[H]</color>" : "<color=#AAAAAA>[C]</color>";
+                    string l_Ping = (!l_IsLocal && l_M.PingMs >= 0) ? $" {ScoreFormatHelper.FormatPing(l_M.PingMs)}" : string.Empty;
+
+                    string l_State;
+                    if (l_M.Quit)
+                        l_State = "<color=#FF8844>[QUIT]</color>";
+                    else if (l_M.IsPaused)
+                        l_State = "<color=#FFCC33>[PAUSED]</color>";
+                    else if (l_M.InGame)
+                        l_State = $"<color=#55CCFF>IN GAME ({l_M.LiveAccuracy:F1}% | {l_M.LiveScore:N0})</color>";
+                    else if (l_M.IsReady)
+                        l_State = "<color=#55FF55>READY</color>";
+                    else
+                        l_State = "<color=#FFAA00>WAIT</color>";
+
+                    string l_Map = l_M.HasSong ? "<color=#55FF55>[MAP]</color>" : "<color=#FF5555>[NO MAP]</color>";
+                    l_Row.InfoText?.SetText($"{l_Role} <b>{l_M.Name}</b>{l_Ping}  {l_State}  {l_Map}");
+
+                    if (l_Row.HideBtn != null)
+                    {
+                        l_Row.HideBtn.SetActive(!l_IsLocal);
+                        if (!l_IsLocal)
+                        {
+                            bool l_Hidden = l_AvatarSync != null && l_AvatarSync.IsPlayerHidden(l_M.SteamId.m_SteamID);
+                            l_Row.HideBtn.SetText(l_Hidden ? "Show" : "Hide");
+                            l_Row.HideBtn.SetBackgroundColor(l_Hidden ? s_HiddenBtnBg : s_NormalBtnBg);
+                        }
+                    }
+
+                    l_Row.KickBtn?.SetActive(l_LocalIsHost && !l_IsLocal);
                 }
-                m_PlayersText.SetText(l_PlayersSB.ToString());
 
                 var l_LastResults = l_Lobby.GetLastMatchResultsSnapshot();
                 if (l_LastResults.Count > 0)
@@ -85,19 +232,16 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     for (int l_I = 0; l_I < l_LastResults.Count; ++l_I)
                     {
                         var l_R = l_LastResults[l_I];
-                        var l_Grade = GetRankLabel(l_R.Accuracy);
-                        var l_RankColor = l_I == 0 ? "#FFD700" : (l_I == 1 ? "#E0E0E0" : (l_I == 2 ? "#CD7F32" : "#AAAAAA"));
-                        var l_Prefix = l_I == 0 ? "★ #1" : $"#{l_I + 1}";
-                        var l_Delta = (l_I > 0 && l_TopScore > l_R.FinalScore) ? $" <color=#FF9966>(-{l_TopScore - l_R.FinalScore:N0})</color>" : "";
-                        var l_ComboTag = l_R.Failed ? "" : (l_R.FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{l_R.Misses}m</color>");
-                        var l_State = l_R.Failed ? "<color=#FF5555>FAIL</color>" : (l_R.Finished ? "<color=#55FF55>CLEAR</color>" : "<color=#55CCFF>LIVE</color>");
-                        l_ResSB.AppendLine($"<color={l_RankColor}>{l_Prefix}</color> <b>{l_R.Name}</b> [{l_Grade}] {l_R.Accuracy:F1}%  {l_R.FinalScore:N0}{l_Delta} ({l_R.MaxCombo}x){l_ComboTag} [{l_State}]");
+                        l_ResSB.AppendLine(ScoreFormatHelper.FormatResultLine(
+                            l_I, l_R.Name, l_R.Accuracy, l_R.FinalScore, l_TopScore,
+                            l_R.MaxCombo, l_R.Misses, l_R.FullCombo,
+                            false, l_R.Quit, l_R.Failed, l_R.Finished));
                     }
                     m_ResultsText.SetText(l_ResSB.ToString());
                 }
                 else
                 {
-                    var l_Finished = l_Members.Where(x => x.Finished || x.LiveScore > 0)
+                    var l_Finished = l_Members.Where(x => x.Finished || x.Quit || x.Failed || x.LiveScore > 0)
                         .OrderByDescending(x => x.LiveScore)
                         .ToList();
 
@@ -112,29 +256,15 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         for (int l_I = 0; l_I < l_Finished.Count; ++l_I)
                         {
                             var l_M = l_Finished[l_I];
-                            var l_Grade = GetRankLabel(l_M.LiveAccuracy);
-                            var l_RankColor = l_I == 0 ? "#FFD700" : (l_I == 1 ? "#E0E0E0" : (l_I == 2 ? "#CD7F32" : "#AAAAAA"));
-                            var l_Prefix = l_I == 0 ? "★ #1" : $"#{l_I + 1}";
-                            var l_Delta = (l_I > 0 && l_TopScore > l_M.LiveScore) ? $" <color=#FF9966>(-{l_TopScore - l_M.LiveScore:N0})</color>" : "";
-                            var l_ComboTag = l_M.Failed ? "" : (l_M.FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{l_M.LiveMisses}m</color>");
-                            var l_State = l_M.Failed ? "<color=#FF5555>FAIL</color>" : (l_M.Finished ? "<color=#55FF55>CLEAR</color>" : "<color=#55CCFF>LIVE</color>");
-                            l_ResSB.AppendLine($"<color={l_RankColor}>{l_Prefix}</color> <b>{l_M.Name}</b> [{l_Grade}] {l_M.LiveAccuracy:F1}%  {l_M.LiveScore:N0}{l_Delta} ({l_M.LiveCombo}x){l_ComboTag} [{l_State}]");
+                            l_ResSB.AppendLine(ScoreFormatHelper.FormatResultLine(
+                                l_I, l_M.Name, l_M.LiveAccuracy, l_M.LiveScore, l_TopScore,
+                                l_M.LiveCombo, l_M.LiveMisses, l_M.FullCombo,
+                                l_M.IsPaused, l_M.Quit, l_M.Failed, l_M.Finished));
                         }
                         m_ResultsText.SetText(l_ResSB.ToString());
                     }
                 }
             });
-        }
-
-        private static string GetRankLabel(float p_Acc)
-        {
-            if (p_Acc >= 90f) return "SS";
-            if (p_Acc >= 80f) return "S";
-            if (p_Acc >= 65f) return "A";
-            if (p_Acc >= 50f) return "B";
-            if (p_Acc >= 35f) return "C";
-            if (p_Acc >= 20f) return "D";
-            return "E";
         }
     }
 }

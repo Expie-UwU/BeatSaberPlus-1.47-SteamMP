@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Camera2.HarmonyPatches;
+using System;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -36,9 +37,8 @@ namespace Camera2.Behaviours {
 		public void Awake() {
 			var fallbackShader = GetURPUnlitShader();
 			if(hoverMaterial == null) {
-				var hoverShader = Shader.Find("Hidden/Internal-DepthNormalsTexture");
-				hoverMaterial = new Material(hoverShader != null && hoverShader.isSupported ? hoverShader : fallbackShader);
-				SetMatColor(hoverMaterial, new Color(0.25f, 0.85f, 1.0f, 0.85f));
+				hoverMaterial = new Material(fallbackShader);
+				SetMatColor(hoverMaterial, new Color(0.15f, 0.95f, 1.0f, 0.95f));
 			}
 
 			if(normalMaterial == null) {
@@ -104,7 +104,7 @@ namespace Camera2.Behaviours {
 		}
 
 		public void OnPointerClick(PointerEventData eventData) {
-			if(!(eventData.currentInputModule is VRUIControls.VRInputModule))
+			if(!(eventData?.currentInputModule is VRUIControls.VRInputModule) && !HookFPFCToggle.isInFPFC)
 				return;
 
 			CamPositioner.BeingDragCamera(cam);

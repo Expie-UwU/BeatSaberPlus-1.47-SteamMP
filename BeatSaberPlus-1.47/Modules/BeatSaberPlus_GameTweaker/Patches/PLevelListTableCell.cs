@@ -14,6 +14,9 @@ namespace BeatSaberPlus_GameTweaker.Patches
         internal static void Postfix(BeatmapLevel beatmapLevel, bool isFavorite,
                                      ref TextMeshProUGUI ____songNameText)
         {
+            if (!GTConfig.Instance.Enabled || beatmapLevel == null || ____songNameText == null)
+                return;
+
             if (GTConfig.Instance.LevelSelection.HighlightEnabled)
             {
                 CP_SDK_BS.Game.Levels.GetScoresByLevelID(beatmapLevel.levelID, out var l_HaveAnyScore, out var l_HaveAllScores);

@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -18,6 +19,9 @@ namespace ChatPlexMod_MenuMusic.Data
         private string          m_SongCoverPath;
         private string          m_SongName;
         private string          m_SongArtist;
+#if BEATSABER
+        private BeatmapLevel    m_BeatmapLevel;
+#endif
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -43,6 +47,29 @@ namespace ChatPlexMod_MenuMusic.Data
             m_SongName      = p_SongName.Trim();
             m_SongArtist    = p_SongArtist.Trim();
         }
+#if BEATSABER
+        /// <summary>
+        /// Constructor for Beat Saber BeatmapLevel (e.g. OST/Extras preview audio)
+        /// </summary>
+        /// <param name="p_MusicProvider">Music provider instance</param>
+        /// <param name="p_BeatmapLevel">Beatmap level</param>
+        public Music(IMusicProvider p_MusicProvider, BeatmapLevel p_BeatmapLevel)
+        {
+            m_MusicProvider = p_MusicProvider;
+            m_BeatmapLevel  = p_BeatmapLevel;
+            m_SongPath      = "level://" + (p_BeatmapLevel?.levelID ?? string.Empty);
+            m_SongCoverPath = null;
+            m_SongName      = (p_BeatmapLevel?.songName ?? string.Empty).Trim();
+            m_SongArtist    = (p_BeatmapLevel?.songAuthorName ?? string.Empty).Trim();
+        }
+
+        /// <summary>
+        /// Get associated BeatmapLevel if available
+        /// </summary>
+        /// <returns></returns>
+        public BeatmapLevel GetBeatmapLevel()
+            => m_BeatmapLevel;
+#endif
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -82,7 +109,16 @@ namespace ChatPlexMod_MenuMusic.Data
         /// <param name="p_OnSuccess">On success callback</param>
         /// <param name="p_OnError">On error callback</param>
         public void GetAudioAsync(CP_SDK.Misc.FastCancellationToken p_Token, Action<AudioClip> p_OnSuccess, Action p_OnError)
-            => CP_SDK.Unity.MTCoroutineStarter.EnqueueFromThread(Coroutine_GetAudioAsync(p_Token, p_OnSuccess, p_OnError));
+        {
+#if BEATSABER
+            if (m_BeatmapLevel != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.EnqueueFromThread(Coroutine_GetBeatmapPreviewAudioAsync(p_Token, p_OnSuccess, p_OnError));
+                return;
+            }
+#endif
+            CP_SDK.Unity.MTCoroutineStarter.EnqueueFromThread(Coroutine_GetAudioAsync(p_Token, p_OnSuccess, p_OnError));
+        }
         /// <summary>
         /// Get cover async
         /// </summary>
@@ -121,6 +157,65 @@ namespace ChatPlexMod_MenuMusic.Data
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
+
+#if BEATSABER
+        /// <summary>
+        /// Get audio clip async from BeatmapLevel preview media (OST / Extras)
+        /// </summary>
+        /// <param name="p_Token">Cancellation token</param>
+        /// <param name="p_OnSuccess">On success callback</param>
+        /// <param name="p_OnError">On error callback</param>
+        private IEnumerator Coroutine_GetBeatmapPreviewAudioAsync(CP_SDK.Misc.FastCancellationToken p_Token, Action<AudioClip> p_OnSuccess, Action p_OnError)
+        {
+            var l_StartSerial = p_Token.Serial;
+
+            yield return new WaitForEndOfFrame();
+
+            if (p_Token.IsCancelled(l_StartSerial) || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                yield break;
+
+            if (m_BeatmapLevel == null || m_BeatmapLevel.previewMediaData == null)
+            {
+                p_OnError?.Invoke();
+                yield break;
+            }
+
+            Task<AudioClip> l_Task = null;
+            try
+            {
+                l_Task = m_BeatmapLevel.previewMediaData.GetPreviewAudioClip();
+            }
+            catch (Exception l_Exception)
+            {
+                Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][Music.Coroutine_GetBeatmapPreviewAudioAsync] Error:");
+                Logger.Instance.Error(l_Exception);
+                p_OnError?.Invoke();
+                yield break;
+            }
+
+            if (l_Task == null)
+            {
+                p_OnError?.Invoke();
+                yield break;
+            }
+
+            while (!l_Task.IsCompleted)
+            {
+                if (p_Token.IsCancelled(l_StartSerial) || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                    yield break;
+
+                yield return null;
+            }
+
+            if (p_Token.IsCancelled(l_StartSerial) || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                yield break;
+
+            if (l_Task.Status == TaskStatus.RanToCompletion && l_Task.Result != null)
+                p_OnSuccess?.Invoke(l_Task.Result);
+            else
+                p_OnError?.Invoke();
+        }
+#endif
 
         /// <summary>
         /// Get audio clip async

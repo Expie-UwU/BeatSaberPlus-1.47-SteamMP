@@ -1,10 +1,21 @@
 using BeatSaber.BeatAvatarSDK;
 using Newtonsoft.Json;
 using System;
+using System.IO;
 using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.Network
 {
+    internal enum ESoundCue
+    {
+        PlayerJoined,
+        PlayerLeft,
+        ReadyChanged,
+        StartRequest,
+        ChatMessage,
+        CountdownTick
+    }
+
     internal enum EPacketType
     {
         ReadyState = 1,
@@ -18,7 +29,32 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         Countdown = 9,
         MapLoaded = 10,
         LaunchGo = 11,
-        StartRequest = 12
+        StartRequest = 12,
+        PlayerPause = 13,
+        ChatMessage = 14,
+        KickPlayer = 15
+    }
+
+    internal class PingPacket
+    {
+        public long SentUtcMs { get; set; }
+        public bool IsPong { get; set; }
+    }
+
+    internal class PlayerPausePacket
+    {
+        public bool Paused { get; set; }
+    }
+
+    internal class ChatMessagePacket
+    {
+        public string SenderName { get; set; }
+        public string Text { get; set; }
+    }
+
+    internal class KickPlayerPacket
+    {
+        public string Reason { get; set; }
     }
 
     internal class StartRequestPacket
@@ -190,6 +226,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int Difficulty { get; set; }
         public long StartTimestampUtcMs { get; set; }
         public RoomModifiers Modifiers { get; set; }
+        public bool SkipBarrier { get; set; }
     }
 
     internal class ScoreUpdatePacket
@@ -210,6 +247,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int Misses { get; set; }
         public bool FullCombo { get; set; }
         public bool Cleared { get; set; }
+        public bool Quit { get; set; }
     }
 
     internal class CountdownPacket
@@ -254,6 +292,124 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public float rry { get; set; }
         public float rrz { get; set; }
         public float rrw { get; set; }
+    }
+
+    internal static class BinaryPacketCodec
+    {
+        public const byte TagAvatarPose = 1;
+        public const byte TagScoreUpdate = 2;
+        public const int AvatarPoseSize = 85;
+        public const int ScoreUpdateSize = 19;
+
+        public static byte[] SerializeAvatarPose(AvatarPosePacket p_Pose)
+        {
+            var l_Buffer = new byte[AvatarPoseSize];
+            using (var l_Stream = new MemoryStream(l_Buffer, true))
+            using (var l_Writer = new BinaryWriter(l_Stream))
+            {
+                l_Writer.Write(TagAvatarPose);
+                l_Writer.Write(p_Pose.hx);
+                l_Writer.Write(p_Pose.hy);
+                l_Writer.Write(p_Pose.hz);
+                l_Writer.Write(p_Pose.hrx);
+                l_Writer.Write(p_Pose.hry);
+                l_Writer.Write(p_Pose.hrz);
+                l_Writer.Write(p_Pose.hrw);
+
+                l_Writer.Write(p_Pose.lx);
+                l_Writer.Write(p_Pose.ly);
+                l_Writer.Write(p_Pose.lz);
+                l_Writer.Write(p_Pose.lrx);
+                l_Writer.Write(p_Pose.lry);
+                l_Writer.Write(p_Pose.lrz);
+                l_Writer.Write(p_Pose.lrw);
+
+                l_Writer.Write(p_Pose.rx);
+                l_Writer.Write(p_Pose.ry);
+                l_Writer.Write(p_Pose.rz);
+                l_Writer.Write(p_Pose.rrx);
+                l_Writer.Write(p_Pose.rry);
+                l_Writer.Write(p_Pose.rrz);
+                l_Writer.Write(p_Pose.rrw);
+            }
+            return l_Buffer;
+        }
+
+        public static AvatarPosePacket DeserializeAvatarPose(byte[] p_Data)
+        {
+            if (p_Data == null || p_Data.Length < AvatarPoseSize || p_Data[0] != TagAvatarPose)
+                return null;
+
+            using (var l_Stream = new MemoryStream(p_Data, false))
+            using (var l_Reader = new BinaryReader(l_Stream))
+            {
+                l_Reader.ReadByte();
+                return new AvatarPosePacket
+                {
+                    hx = l_Reader.ReadSingle(),
+                    hy = l_Reader.ReadSingle(),
+                    hz = l_Reader.ReadSingle(),
+                    hrx = l_Reader.ReadSingle(),
+                    hry = l_Reader.ReadSingle(),
+                    hrz = l_Reader.ReadSingle(),
+                    hrw = l_Reader.ReadSingle(),
+
+                    lx = l_Reader.ReadSingle(),
+                    ly = l_Reader.ReadSingle(),
+                    lz = l_Reader.ReadSingle(),
+                    lrx = l_Reader.ReadSingle(),
+                    lry = l_Reader.ReadSingle(),
+                    lrz = l_Reader.ReadSingle(),
+                    lrw = l_Reader.ReadSingle(),
+
+                    rx = l_Reader.ReadSingle(),
+                    ry = l_Reader.ReadSingle(),
+                    rz = l_Reader.ReadSingle(),
+                    rrx = l_Reader.ReadSingle(),
+                    rry = l_Reader.ReadSingle(),
+                    rrz = l_Reader.ReadSingle(),
+                    rrw = l_Reader.ReadSingle()
+                };
+            }
+        }
+
+        public static byte[] SerializeScoreUpdate(ScoreUpdatePacket p_Score)
+        {
+            var l_Buffer = new byte[ScoreUpdateSize];
+            using (var l_Stream = new MemoryStream(l_Buffer, true))
+            using (var l_Writer = new BinaryWriter(l_Stream))
+            {
+                l_Writer.Write(TagScoreUpdate);
+                l_Writer.Write(p_Score.Score);
+                l_Writer.Write(p_Score.Combo);
+                l_Writer.Write(p_Score.Accuracy);
+                l_Writer.Write(p_Score.Misses);
+                l_Writer.Write(p_Score.FullCombo);
+                l_Writer.Write(p_Score.Failed);
+            }
+            return l_Buffer;
+        }
+
+        public static ScoreUpdatePacket DeserializeScoreUpdate(byte[] p_Data)
+        {
+            if (p_Data == null || p_Data.Length < ScoreUpdateSize || p_Data[0] != TagScoreUpdate)
+                return null;
+
+            using (var l_Stream = new MemoryStream(p_Data, false))
+            using (var l_Reader = new BinaryReader(l_Stream))
+            {
+                l_Reader.ReadByte();
+                return new ScoreUpdatePacket
+                {
+                    Score = l_Reader.ReadInt32(),
+                    Combo = l_Reader.ReadInt32(),
+                    Accuracy = l_Reader.ReadSingle(),
+                    Misses = l_Reader.ReadInt32(),
+                    FullCombo = l_Reader.ReadBoolean(),
+                    Failed = l_Reader.ReadBoolean()
+                };
+            }
+        }
     }
 
     internal class AvatarSkinPacket

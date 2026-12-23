@@ -194,7 +194,7 @@ namespace BeatSaberPlus_GameTweaker.UI
                 XUIToggle.Make().SetValue(l_Config.DeleteSongButton).Bind(ref m_LevelSelectionTab_DeleteSongButton),
 
                 XUIText.Make("Remove SongBrowser trashcan"),
-                XUIToggle.Make().SetValue(l_Config.DeleteSongButton).Bind(ref m_LevelSelectionTab_RemoveSongBrowserTrashcan)
+                XUIToggle.Make().SetValue(l_Config.DeleteSongBrowserTrashcan).Bind(ref m_LevelSelectionTab_RemoveSongBrowserTrashcan)
             )
             .ForEachDirect<XUIToggle>(x => x.OnValueChanged((_) => OnSettingChanged()))
             .ForEachDirect<XUIColorInput>(x => x.OnValueChanged((_) => OnSettingChanged()));

@@ -76,6 +76,7 @@ namespace BeatSaberPlus_NoteTweaker
             Patches.PBurstSliderGameNoteController.SetTemp(false, 1f);
             Patches.PColorNoteVisuals.SetFromConfig(true);
             Patches.PColorNoteVisuals.SetBlockColorOverride(false, Color.black, Color.black);
+            Patches.PColorNoteVisuals.ClearCache();
             Patches.PGameNoteController.SetFromConfig(true);
             Patches.PGameNoteController.SetTemp(false, 1f);
             Patches.PSliderController.SetFromConfig(true);
@@ -141,7 +142,9 @@ namespace BeatSaberPlus_NoteTweaker
         /// <param name="p_Scene">New active scene</param>
         private void OnSceneChange(CP_SDK_BS.Game.Logic.ESceneType p_Scene)
         {
-            if (p_Scene == CP_SDK_BS.Game.Logic.ESceneType.Playing && m_BackupProfileIndex.HasValue)
+            if (p_Scene == CP_SDK_BS.Game.Logic.ESceneType.Menu)
+                Patches.PColorNoteVisuals.ClearCache();
+            else if (p_Scene == CP_SDK_BS.Game.Logic.ESceneType.Playing && m_BackupProfileIndex.HasValue)
                 NTConfig.Instance.ActiveProfile = Mathf.Clamp(m_BackupProfileIndex.Value, 0, NTConfig.Instance.Profiles.Count);
 
             Patches.PBombNoteController.SetFromConfig(true);
@@ -150,6 +153,7 @@ namespace BeatSaberPlus_NoteTweaker
             Patches.PBurstSliderGameNoteController.SetTemp(false, 1f);
             Patches.PColorNoteVisuals.SetFromConfig(true);
             Patches.PColorNoteVisuals.SetBlockColorOverride(false, Color.black, Color.black);
+            Patches.PColorNoteVisuals.ClearCache();
             Patches.PGameNoteController.SetFromConfig(true);
             Patches.PGameNoteController.SetTemp(false, 1f);
             Patches.PSliderController.SetFromConfig(true);

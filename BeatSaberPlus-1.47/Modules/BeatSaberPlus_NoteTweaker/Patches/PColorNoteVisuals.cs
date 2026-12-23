@@ -229,7 +229,19 @@ namespace BeatSaberPlus_NoteTweaker.Patches
             SetDotColorsFromConfig(l_Profile);
 
             if (p_OnSceneSwitch)
-                _cache.Clear();
+                ClearCache();
+        }
+        /// <summary>
+        /// Clear cached ColorNoteVisuals references to avoid retaining destroyed/pooled objects across scenes
+        /// </summary>
+        internal static void ClearCache()
+        {
+            _cache.Clear();
+            _componentsCache.Clear();
+            _arrowGlowTransforms.Clear();
+            _arrowGlowMaterialPropertyBlockControllers.Clear();
+            _circleMaterialPropertyBlockControllers.Clear();
+            m_ColorManager = null;
         }
         public static void SetBlockColorOverride(bool p_Enabled, Color p_Left, Color p_Right)
         {

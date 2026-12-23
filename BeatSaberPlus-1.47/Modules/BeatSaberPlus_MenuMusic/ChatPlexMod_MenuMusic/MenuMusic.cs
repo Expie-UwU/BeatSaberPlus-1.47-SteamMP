@@ -155,7 +155,8 @@ namespace ChatPlexMod_MenuMusic
             if (MMConfig.Instance.ShowPlayer)
                 CreateFloatingPlayer();
 
-            m_PreviewPlayer._volumeScale        = 0f;
+            if (m_PreviewPlayer != null && m_PreviewPlayer)
+                m_PreviewPlayer._volumeScale = 0f;
 
             /// Start a new music
             if (p_Scene != m_LastActiveScene && MMConfig.Instance.StartANewMusicOnSceneChange)
@@ -509,7 +510,7 @@ namespace ChatPlexMod_MenuMusic
             if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
                 yield break;
 
-            yield return new WaitUntil(() => m_PreviewPlayer = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().First());
+            yield return new WaitUntil(() => (m_PreviewPlayer = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefault()) != null);
 
             if (p_OnSceneTransition)
             {

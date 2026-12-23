@@ -137,6 +137,7 @@ namespace ChatPlexSDK_BS
         private GameObject                             m_MenuTrackerObj;
         private MainMenuViewController                 m_MainMenuVC;
         private bool                                   m_IsScreenPresented;
+        private float                                  m_LastModMenuBadgeRefresh;
 
         private sealed class MenuVisibilityTracker : MonoBehaviour
         {
@@ -149,6 +150,11 @@ namespace ChatPlexSDK_BS
             private Action m_OpenModMenu;
             private Action m_OpenSteamMP;
             private Action m_OpenCamera2;
+            private CP_SDK.XUI.XUISecondaryButton m_SteamMPBtn;
+            private CP_SDK.XUI.XUISecondaryButton m_Camera2Btn;
+            private CP_SDK.IModuleBase m_CachedSteamMPMod;
+            private PropertyInfo m_MenuBadgeProp;
+            private string m_LastSteamMPLabel;
 
             public void Configure(Action p_OpenModMenu, Action p_OpenSteamMP, Action p_OpenCamera2)
             {
@@ -162,13 +168,74 @@ namespace ChatPlexSDK_BS
                 CP_SDK.XUI.Templates.FullRectLayout(
                     CP_SDK.XUI.Templates.TitleBar("BeatSaber+"),
                     CP_SDK.XUI.XUIPrimaryButton.Make("Mod Menu", () => m_OpenModMenu?.Invoke()),
-                    CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke()),
+                    CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke())
+                        .Bind(ref m_SteamMPBtn),
                     CP_SDK.XUI.XUISecondaryButton.Make("Camera2", () => m_OpenCamera2?.Invoke())
+                        .Bind(ref m_Camera2Btn)
                 )
                 .SetSpacing(1.5f)
                 .SetPadding(2)
                 .SetBackground(true, null, true)
                 .BuildUI(transform);
+
+                RefreshModuleButtons();
+            }
+
+            protected override void OnViewActivation()
+            {
+                RefreshModuleButtons();
+            }
+
+            public void RefreshModuleButtons()
+            {
+                try
+                {
+                    var l_Modules = CP_SDK.ChatPlexSDK.GetModules();
+                    var l_SteamMP = l_Modules.FirstOrDefault(x => x.Name == "Steam Multiplayer");
+                    var l_Camera2 = l_Modules.FirstOrDefault(x => x.Name == "Camera2");
+
+                    if (m_SteamMPBtn != null && m_SteamMPBtn.Element != null)
+                    {
+                        bool l_Present = l_SteamMP != null;
+                        bool l_Enabled = l_Present && l_SteamMP.IsEnabled;
+                        m_SteamMPBtn.SetActive(l_Present);
+                        m_SteamMPBtn.SetInteractable(l_Enabled);
+
+                        string l_Label = "Steam Multiplayer";
+                        if (l_Enabled)
+                        {
+                            if (!ReferenceEquals(m_CachedSteamMPMod, l_SteamMP))
+                            {
+                                m_CachedSteamMPMod = l_SteamMP;
+                                m_MenuBadgeProp = l_SteamMP.GetType().GetProperty(
+                                    "MenuBadgeText",
+                                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                                );
+                            }
+
+                            var l_DynamicLabel = m_MenuBadgeProp?.GetValue(l_SteamMP) as string;
+                            if (!string.IsNullOrEmpty(l_DynamicLabel))
+                                l_Label = l_DynamicLabel;
+                        }
+
+                        if (!string.Equals(m_LastSteamMPLabel, l_Label, StringComparison.Ordinal))
+                        {
+                            m_LastSteamMPLabel = l_Label;
+                            m_SteamMPBtn.SetText(l_Label);
+                        }
+                    }
+
+                    if (m_Camera2Btn != null && m_Camera2Btn.Element != null)
+                    {
+                        bool l_Present = l_Camera2 != null;
+                        bool l_Enabled = l_Present && l_Camera2.IsEnabled;
+                        m_Camera2Btn.SetActive(l_Present);
+                        m_Camera2Btn.SetInteractable(l_Enabled);
+                    }
+                }
+                catch
+                {
+                }
             }
         }
 
@@ -258,8 +325,21 @@ namespace ChatPlexSDK_BS
                 && m_MainMenuVC != null
                 && m_MainMenuVC.isActiveAndEnabled;
 
-            if (m_ModMenuRoot.gameObject.activeSelf != l_Visible)
+            bool l_WasVisible = m_ModMenuRoot.gameObject.activeSelf;
+            if (l_WasVisible != l_Visible)
+            {
                 m_ModMenuRoot.gameObject.SetActive(l_Visible);
+                if (l_Visible)
+                {
+                    m_LastModMenuBadgeRefresh = Time.realtimeSinceStartup;
+                    m_ModMenuView?.RefreshModuleButtons();
+                }
+            }
+            else if (l_Visible && Time.realtimeSinceStartup - m_LastModMenuBadgeRefresh >= 0.5f)
+            {
+                m_LastModMenuBadgeRefresh = Time.realtimeSinceStartup;
+                m_ModMenuView?.RefreshModuleButtons();
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////////

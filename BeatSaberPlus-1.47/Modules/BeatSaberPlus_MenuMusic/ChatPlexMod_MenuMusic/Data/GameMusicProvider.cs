@@ -51,10 +51,10 @@ namespace ChatPlexMod_MenuMusic.Data
         public override void StartGameSpecificGamePlay(Music music, CP_SDK.UI.IViewController viewController)
         {
 #if BEATSABER
-            var l_BeatmapLevel = null as BeatmapLevel;
+            var l_BeatmapLevel = music?.GetBeatmapLevel();
             try
             {
-                if (music != null)
+                if (l_BeatmapLevel == null && music != null)
                 {
                     var l_FullPath = music.GetSongPath();
                     if (l_FullPath.Contains("Beat Saber_Data/CustomLevels/"))
@@ -110,10 +110,10 @@ namespace ChatPlexMod_MenuMusic.Data
                 return;
             }
 
-            var l_BeatmapLevel = null as BeatmapLevel;
+            var l_BeatmapLevel = music?.GetBeatmapLevel();
             try
             {
-                if (music != null)
+                if (l_BeatmapLevel == null && music != null)
                 {
                     var l_FullPath = music.GetSongPath();
                     if (l_FullPath.Contains("Beat Saber_Data/CustomLevels/"))
@@ -250,7 +250,9 @@ namespace ChatPlexMod_MenuMusic.Data
         private IEnumerator Coroutine_LoadGameSongs()
         {
 #if BEATSABER
-            var l_LevelsModel = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._beatmapLevelsModel != null)?._beatmapLevelsModel;
+            var l_LevelsModel   = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._beatmapLevelsModel != null)?._beatmapLevelsModel;
+            var l_AddedLevelIDs = new HashSet<string>();
+
             if (l_LevelsModel?._customLevelsRepository?._idToBeatmapLevel != null)
             {
                 foreach (var l_Current in l_LevelsModel._customLevelsRepository._idToBeatmapLevel)
@@ -262,6 +264,7 @@ namespace ChatPlexMod_MenuMusic.Data
                     if (l_Extension != ".egg" && l_Extension != ".ogg")
                         continue;
 
+                    l_AddedLevelIDs.Add(l_Current.Value.levelID);
                     m_Musics.Add(new Music(
                         this,
                         l_FileSystemPreviewMediaData._previewAudioClipPath,
@@ -271,6 +274,71 @@ namespace ChatPlexMod_MenuMusic.Data
                     ));
                 }
             }
+
+            /// Also include OST & Extras built-in packs (always owned, with previewMediaData AudioClip support)
+            if (l_LevelsModel != null)
+            {
+                try
+                {
+                    var l_AllPacks = l_LevelsModel.GetAllPacks();
+                    if (l_AllPacks != null)
+                    {
+                        foreach (var l_Pack in l_AllPacks)
+                        {
+                            if (l_Pack == null || l_Pack.canBuyPack)
+                                continue;
+
+                            var l_Levels = l_Pack.AllBeatmapLevels();
+                            if (l_Levels == null)
+                                continue;
+
+                            foreach (var l_Level in l_Levels)
+                            {
+                                if (l_Level == null || l_Level.previewMediaData == null || !l_AddedLevelIDs.Add(l_Level.levelID))
+                                    continue;
+
+                                if (l_Level.previewMediaData is FileSystemPreviewMediaData l_FSP)
+                                {
+                                    var l_Extension = Path.GetExtension(l_FSP._previewAudioClipPath)?.ToLower();
+                                    if (l_Extension == ".egg" || l_Extension == ".ogg")
+                                    {
+                                        m_Musics.Add(new Music(
+                                            this,
+                                            l_FSP._previewAudioClipPath,
+                                            l_FSP._coverSpritePath,
+                                            l_Level.songName,
+                                            l_Level.songAuthorName
+                                        ));
+                                    }
+                                }
+                                else
+                                {
+                                    m_Musics.Add(new Music(this, l_Level));
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (System.Exception l_Exception)
+                {
+                    Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][GameMusicProvider.Coroutine_LoadGameSongs] Failed to load OST/Extras packs:");
+                    Logger.Instance.Error(l_Exception);
+                }
+
+                /// Fallback to all loaded repository if still empty
+                if (m_Musics.Count == 0 && l_LevelsModel._allLoadedBeatmapLevelsRepository?._idToBeatmapLevel != null)
+                {
+                    foreach (var l_Current in l_LevelsModel._allLoadedBeatmapLevelsRepository._idToBeatmapLevel)
+                    {
+                        var l_Level = l_Current.Value;
+                        if (l_Level == null || l_Level.previewMediaData == null || !l_AddedLevelIDs.Add(l_Level.levelID))
+                            continue;
+
+                        m_Musics.Add(new Music(this, l_Level));
+                    }
+                }
+            }
+
             yield return null;
 
             Shuffle();

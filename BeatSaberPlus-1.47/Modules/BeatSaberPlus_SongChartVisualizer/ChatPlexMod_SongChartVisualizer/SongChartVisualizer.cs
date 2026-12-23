@@ -155,8 +155,8 @@ namespace ChatPlexMod_SongChartVisualizer
         /// <param name="p_Data">Level data</param>
         private void Game_LevelStarted(CP_SDK_BS.Game.LevelData p_Data)
         {
-            /// Not enabled in multi-player
-            if (p_Data.Type == CP_SDK_BS.Game.LevelType.Multiplayer)
+            /// Skip multi-player unless enabled in config
+            if (p_Data.Type == CP_SDK_BS.Game.LevelType.Multiplayer && !SCVConfig.Instance.ShowInMultiplayer)
                 return;
 
             /// Start the task
@@ -176,12 +176,20 @@ namespace ChatPlexMod_SongChartVisualizer
         internal void SetPreview(bool p_Enabled)
         {
             m_RootTransform.gameObject.SetActive(p_Enabled);
+            m_ChartFloatingPanelView.SetPreviewMode(p_Enabled);
 
             if (p_Enabled)
             {
+                var l_SampleGraph = Data.GraphBuilder.GetSampleNPSGraph();
                 m_ChartFloatingPanel.SetTransformDirect(new Vector3(3.38f, 1.20f, 2.29f), new Vector3(0.00f, 58.00f, 0.00f));
                 m_ChartFloatingPanel.SetLockIcon(CP_SDK.UI.Components.CFloatingPanel.ECorner.None);
-                m_ChartFloatingPanelView.SetGraph(Data.GraphBuilder.GetSampleNPSGraph());
+                m_ChartFloatingPanelView.SetGraph(l_SampleGraph);
+                m_ChartFloatingPanelView.SetRotationFollow(null, null);
+                m_ChartFloatingPanelView.SetGetSongTimeFunction(() => (Time.realtimeSinceStartup * 15f) % l_SampleGraph.SongDuration);
+            }
+            else
+            {
+                m_ChartFloatingPanelView.SetGetSongTimeFunction(null);
             }
         }
         /// <summary>
@@ -257,6 +265,7 @@ namespace ChatPlexMod_SongChartVisualizer
             m_ChartFloatingPanel.SetTransformDirect(l_Position, l_Rotation);
             m_RootTransform.gameObject.SetActive(true);
 
+            m_ChartFloatingPanelView.SetPreviewMode(false);
             m_ChartFloatingPanelView.SetGraph(Data.GraphBuilder.BuildNPSGraph(l_TransformedBeatmapData, l_SongDuration));
             m_ChartFloatingPanel.SetLockIcon(SCVConfig.Instance.ShowLockIcon ? CP_SDK.UI.Components.CFloatingPanel.ECorner.TopRight : CP_SDK.UI.Components.CFloatingPanel.ECorner.None);
 

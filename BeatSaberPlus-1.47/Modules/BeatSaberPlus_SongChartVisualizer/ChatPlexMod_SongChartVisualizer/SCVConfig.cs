@@ -14,6 +14,7 @@ namespace ChatPlexMod_SongChartVisualizer
         [JsonProperty] internal bool ShowLockIcon               = true;
         [JsonProperty] internal bool FollowEnvironementRotation = true;
         [JsonProperty] internal bool ShowNPSLegend              = false;
+        [JsonProperty] internal bool ShowInMultiplayer          = false;
 
         [JsonProperty] internal Color BackgroundColor   = new Color(0.00f, 0.00f, 0.00f, 0.50f);
         [JsonProperty] internal Color CursorColor       = new Color(1.00f, 0.03f, 0.00f, 1.00f);

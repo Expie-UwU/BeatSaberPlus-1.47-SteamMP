@@ -11,14 +11,17 @@ namespace ChatPlexMod_SteamMultiplayer.Network
     internal class SteamP2PTransport
     {
         private const int Channel = 0;
+        private const int BinaryChannel = 1;
 
         private readonly SteamLobbyManager m_LobbyManager;
         private Callback<P2PSessionRequest_t> m_P2PSessionRequest;
+        private Callback<P2PSessionConnectFail_t> m_P2PSessionConnectFail;
         private GameObject m_PumpObject;
         private byte[] m_RecvBuffer = new byte[16384];
         private bool m_Registered;
 
         internal event Action<CSteamID, PacketEnvelope> OnPacketReceived;
+        internal event Action<CSteamID, byte[]> OnBinaryPacketReceived;
 
         private class SteamPump : MonoBehaviour
         {
@@ -61,7 +64,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         return false;
                 }
 
+                SteamNetworking.AllowP2PPacketRelay(true);
                 m_P2PSessionRequest = Callback<P2PSessionRequest_t>.Create(OnP2PSessionRequested);
+                m_P2PSessionConnectFail = Callback<P2PSessionConnectFail_t>.Create(OnP2PSessionConnectFail);
                 m_Registered = true;
                 return true;
             }
@@ -81,7 +86,14 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
             m_P2PSessionRequest?.Dispose();
             m_P2PSessionRequest = null;
+            m_P2PSessionConnectFail?.Dispose();
+            m_P2PSessionConnectFail = null;
             m_Registered = false;
+        }
+
+        private void OnP2PSessionConnectFail(P2PSessionConnectFail_t p_Callback)
+        {
+            Logger.Instance?.Warning($"[SteamP2PTransport] P2P session connect failed for {p_Callback.m_steamIDRemote}: {(EP2PSessionError)p_Callback.m_eP2PSessionError}");
         }
 
         private void OnP2PSessionRequested(P2PSessionRequest_t p_Request)
@@ -124,6 +136,23 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             SteamNetworking.SendP2PPacket(p_Target, l_Bytes, (uint)l_Bytes.Length, l_SendType, Channel);
         }
 
+        public void SendBinaryToAll(byte[] p_Data, bool p_Reliable = false)
+        {
+            if (!m_LobbyManager.IsInLobby || p_Data == null || p_Data.Length == 0)
+                return;
+
+            var l_LocalId = SteamUser.GetSteamID();
+            var l_SendType = p_Reliable ? EP2PSend.k_EP2PSendReliable : EP2PSend.k_EP2PSendUnreliableNoDelay;
+
+            foreach (var l_Member in m_LobbyManager.GetMembersSnapshot())
+            {
+                if (l_Member.SteamId == l_LocalId)
+                    continue;
+
+                SteamNetworking.SendP2PPacket(l_Member.SteamId, p_Data, (uint)p_Data.Length, l_SendType, BinaryChannel);
+            }
+        }
+
         private void Poll()
         {
             try
@@ -147,6 +176,22 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         var l_Envelope = PacketEnvelope.Deserialize(l_Json);
                         if (l_Envelope != null)
                             OnPacketReceived?.Invoke(l_RemoteId, l_Envelope);
+                    }
+                }
+
+                while (SteamNetworking.IsP2PPacketAvailable(out uint l_BinSize, BinaryChannel))
+                {
+                    if (l_BinSize == 0)
+                        break;
+
+                    if (l_BinSize > m_RecvBuffer.Length)
+                        m_RecvBuffer = new byte[l_BinSize];
+
+                    if (SteamNetworking.ReadP2PPacket(m_RecvBuffer, l_BinSize, out uint l_ReadSize, out CSteamID l_RemoteId, BinaryChannel))
+                    {
+                        var l_Copy = new byte[l_ReadSize];
+                        Buffer.BlockCopy(m_RecvBuffer, 0, l_Copy, 0, (int)l_ReadSize);
+                        OnBinaryPacketReceived?.Invoke(l_RemoteId, l_Copy);
                     }
                 }
 

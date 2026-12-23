@@ -17,6 +17,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private ComboController m_ComboController;
         private GameEnergyCounter m_GameEnergyCounter;
         private BeatmapObjectManager m_BeatmapObjectManager;
+        private PauseController m_PauseController;
 
         private int m_CurrentScore;
         private int m_CurrentCombo;
@@ -55,6 +56,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         internal static bool BypassNextFailIntercept { get; private set; }
         internal static GameplaySync ActiveSpectator { get; private set; }
         internal bool IsSpectating { get; private set; }
+        internal ulong SpectateTargetSteamId => m_SpectateTargetSteamId;
         internal bool IsSpectatingPlaying
             => IsSpectating && (m_SpectatingGameplayManager == null || m_SpectatingGameplayManager._gameState == StandardLevelGameplayManager.GameState.Playing);
 
@@ -135,6 +137,18 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     {
                         CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                         {
+                            if (p_Packet.SkipBarrier)
+                            {
+                                ExecuteStartBeatmapLevel(
+                                    l_LoadedLevel ?? l_Level,
+                                    l_CharSO,
+                                    l_Difficulty,
+                                    l_LevelData,
+                                    p_Packet.Modifiers?.ToGameplayModifiers()
+                                );
+                                return;
+                            }
+
                             long l_MatchId = p_Packet.StartTimestampUtcMs;
                             m_PendingMatchId = l_MatchId;
                             m_PendingLaunchAction = () => ExecuteStartBeatmapLevel(
@@ -341,8 +355,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             var l_Misses = l_Res.missedCutsCount + l_Res.badCutsCount;
             var l_FullCombo = l_Res.fullCombo;
             var l_Cleared = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
+            var l_Quit = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Incomplete;
 
-            m_LobbyManager.NotifySongFinished(l_Score, l_Res.maxCombo, l_Acc, l_Misses, l_FullCombo, l_Cleared);
+            m_LobbyManager.NotifySongFinished(l_Score, l_Res.maxCombo, l_Acc, l_Misses, l_FullCombo, l_Cleared, l_Quit);
         }
 
         private IEnumerator Coroutine_HookGameplayControllers()
@@ -353,12 +368,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_RelativeScoreCounter = Resources.FindObjectsOfTypeAll<RelativeScoreAndImmediateRankCounter>().FirstOrDefault();
                 m_ComboController = Resources.FindObjectsOfTypeAll<ComboController>().FirstOrDefault();
                 m_GameEnergyCounter = Resources.FindObjectsOfTypeAll<GameEnergyCounter>().FirstOrDefault();
+                m_PauseController = Resources.FindObjectsOfTypeAll<PauseController>().FirstOrDefault();
 
                 if (m_ScoreController != null && m_RelativeScoreCounter != null && m_ComboController != null)
                     break;
 
                 yield return new WaitForSeconds(0.1f);
             }
+
+            if (m_PauseController == null)
+                m_PauseController = Resources.FindObjectsOfTypeAll<PauseController>().FirstOrDefault();
 
             if (m_ScoreController != null)
                 m_ScoreController.scoreDidChangeEvent += OnScoreDidChange;
@@ -371,6 +390,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_GameEnergyCounter != null)
                 m_GameEnergyCounter.gameEnergyDidReach0Event += OnGameEnergyReached0;
+
+            if (m_PauseController != null)
+            {
+                m_PauseController.didPauseEvent += OnDidPause;
+                m_PauseController.didResumeEvent += OnDidResume;
+            }
 
             if (m_ScoreController != null && m_ScoreController._beatmapObjectManager != null)
             {
@@ -441,6 +466,25 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_GameEnergyCounter.gameEnergyDidReach0Event -= OnGameEnergyReached0;
                 m_GameEnergyCounter = null;
             }
+
+            if (m_PauseController != null)
+            {
+                m_PauseController.didPauseEvent -= OnDidPause;
+                m_PauseController.didResumeEvent -= OnDidResume;
+                m_PauseController = null;
+            }
+        }
+
+        private void OnDidPause()
+        {
+            if (m_LobbyManager != null && m_LobbyManager.IsInLobby)
+                m_LobbyManager.SetLocalPaused(true);
+        }
+
+        private void OnDidResume()
+        {
+            if (m_LobbyManager != null && m_LobbyManager.IsInLobby)
+                m_LobbyManager.SetLocalPaused(false);
         }
 
         private void OnGameEnergyReached0()

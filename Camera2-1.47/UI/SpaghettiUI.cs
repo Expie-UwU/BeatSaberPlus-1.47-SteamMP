@@ -28,7 +28,8 @@ namespace Camera2.UI {
 			}
 
 			cam = newCam;
-			ScenesManager.LoadGameScene(forceReload: true);
+			if(!ScenesManager.isOnCustomScene)
+				ScenesManager.LoadGameScene(forceReload: true);
 			CamManager.ApplyCameraValues(worldCam: true, viewLayer: true);
 
 			if(cam != null)
@@ -106,7 +107,7 @@ namespace Camera2.UI {
 			Templates.FullRectLayout(
 				Templates.TitleBar("Camera2 | Cameras"),
 
-				Templates.ScrollableInfos(44f,
+				Templates.ScrollableInfos(41f,
 					XUIVLayout.Make(
 						XUIText.Make("Loading cameras...")
 							.SetAlign(TextAlignmentOptions.Center)
@@ -127,11 +128,16 @@ namespace Camera2.UI {
 					XUISecondaryButton.Make("Reload", OnReloadClicked)
 				).SetPadding(0).SetSpacing(2f),
 
-				XUIText.Make("Drag camera corners on desktop window to resize/move.")
+				XUIText.Make("Selected: -")
 					.SetAlign(TextAlignmentOptions.Center)
-					.SetFontSize(2.6f)
-					.SetColor(new Color(0.8f, 0.85f, 0.95f, 0.9f))
-					.Bind(ref m_InfoText)
+					.SetFontSize(2.7f)
+					.SetColor(new Color(0.85f, 0.92f, 1f, 0.95f))
+					.Bind(ref m_InfoText),
+
+				XUIText.Make("Tip: Drag camera corners on desktop window to resize/move.")
+					.SetAlign(TextAlignmentOptions.Center)
+					.SetFontSize(2.4f)
+					.SetColor(new Color(0.75f, 0.8f, 0.9f, 0.85f))
 			)
 			.SetSpacing(1.5f)
 			.SetPadding(2)
@@ -375,6 +381,10 @@ namespace Camera2.UI {
 
 		// Scenes
 		private readonly Dictionary<SceneTypes, XUIToggle> m_SceneToggles = new Dictionary<SceneTypes, XUIToggle>();
+		private XUITextInput m_NewCustomSceneInput;
+		private XUISecondaryButton m_ToggleCustomSceneBtn;
+		private XUISecondaryButton m_DeleteCustomSceneBtn;
+		private XUIText m_CustomScenesSummaryText;
 
 		// Effects & Misc
 		private XUIToggle m_ForceDepthToggle;
@@ -382,6 +392,14 @@ namespace Camera2.UI {
 		private XUIToggle m_OrthoToggle;
 		private XUIToggle m_FollowSpectatorToggle;
 		private XUIToggle m_MoveScriptMenuToggle;
+		private XUIToggle m_MoveScriptOriginToggle;
+		private XUIPrimaryButton m_MoveScriptSelectBtn;
+		private XUISecondaryButton m_MoveScriptClearBtn;
+		private XUIText m_MoveScriptStatusText;
+		private XUIToggle m_VmcEnabledToggle;
+		private XUITextInput m_VmcDestInput;
+		private XUIPrimaryButton m_VmcApplyBtn;
+		private XUIText m_VmcStatusText;
 		private XUISlider m_FpsLimitSlider;
 
 		// Display
@@ -394,6 +412,10 @@ namespace Camera2.UI {
 		private XUISlider m_TpPosZSlider;
 		private XUISlider m_TpRotXSlider;
 		private XUISlider m_TpRotYSlider;
+		private XUISlider m_TpRotZSlider;
+		private XUISlider m_NearZSlider;
+		private XUISlider m_FarZSlider;
+		private XUIToggle m_WorldCamUnderScreenToggle;
 
 		protected override void OnViewCreation() {
 			Templates.FullRectLayoutMainView(
@@ -432,9 +454,13 @@ namespace Camera2.UI {
 		}
 
 		protected override void OnViewDeactivation() {
+			CloseAllModals();
+			if(CGroup != null)
+				CGroup.blocksRaycasts = true;
 			SettingsView.SaveAll();
 			SettingsView.isActive = false;
-			ScenesManager.LoadGameScene(forceReload: true);
+			if(!ScenesManager.isOnCustomScene)
+				ScenesManager.LoadGameScene(forceReload: true);
 			CamManager.ApplyCameraValues(worldCam: true, viewLayer: true);
 		}
 
@@ -635,6 +661,26 @@ namespace Camera2.UI {
 				rows.Add(XUIHLayout.Make(rowItems.ToArray()).SetPadding(0).SetSpacing(2f));
 			}
 
+			rows.Add(XUIText.Make("Custom Scenes (Create / Assign Camera / Delete)")
+				.SetFontSize(3.0f)
+				.SetColor(Color.yellow));
+
+			rows.Add(XUIHLayout.Make(
+				Field("New Custom Scene Name", XUITextInput.Make("CustomScene").Bind(ref m_NewCustomSceneInput), 84f),
+				Field("Create", XUIPrimaryButton.Make("+ Create", OnCreateCustomSceneClicked).SetWidth(30f), 32f)
+			).SetPadding(0).SetSpacing(2f));
+
+			rows.Add(XUIHLayout.Make(
+				XUISecondaryButton.Make("Toggle Cam in Custom Scene", OnToggleCamInCustomSceneClicked).Bind(ref m_ToggleCustomSceneBtn),
+				XUISecondaryButton.Make("Delete Custom Scene", OnDeleteCustomSceneClicked).Bind(ref m_DeleteCustomSceneBtn)
+			).SetPadding(0).SetSpacing(2f));
+
+			rows.Add(XUIText.Make("Custom Scenes: None")
+				.SetAlign(TextAlignmentOptions.Center)
+				.SetFontSize(2.6f)
+				.SetColor(new Color(0.75f, 0.88f, 1f, 0.9f))
+				.Bind(ref m_CustomScenesSummaryText));
+
 			return Templates.ScrollableInfos(52f,
 				XUIVLayout.Make(rows.ToArray()).SetPadding(1).SetSpacing(1.5f)
 			);
@@ -664,8 +710,41 @@ namespace Camera2.UI {
 							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_FollowSpectatorToggle), 58f),
 						Field("Enable MovementScript in Menu",
 							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_MoveScriptMenuToggle), 58f)
-					).SetPadding(0).SetSpacing(2f)
-				).SetPadding(1).SetSpacing(1.6f)
+					).SetPadding(0).SetSpacing(2f),
+
+					XUIText.Make("MovementScript (Positionable Cameras)").SetFontSize(3.0f).SetColor(Color.yellow),
+					XUIHLayout.Make(
+						Field("From Origin (Ignore Cam Pos)",
+							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_MoveScriptOriginToggle), 58f),
+						Field("Active Script",
+							XUIHLayout.Make(
+								XUIPrimaryButton.Make("Select Script", OnSelectMovementScriptClicked).Bind(ref m_MoveScriptSelectBtn),
+								XUISecondaryButton.Make("Clear", OnClearMovementScriptClicked).Bind(ref m_MoveScriptClearBtn)
+							).SetPadding(0).SetSpacing(1.5f), 58f)
+					).SetPadding(0).SetSpacing(2f),
+
+					XUIText.Make("MovementScript: None")
+						.SetAlign(TextAlignmentOptions.Center)
+						.SetFontSize(2.6f)
+						.SetColor(new Color(0.75f, 0.88f, 1f, 0.9f))
+						.Bind(ref m_MoveScriptStatusText),
+
+					XUIText.Make("VMC Protocol (OSC Output - Positionable)").SetFontSize(3.0f).SetColor(Color.yellow),
+					XUIHLayout.Make(
+						Field("Enable VMC Sender",
+							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_VmcEnabledToggle), 36f),
+						Field("Destination (IP:Port)",
+							XUITextInput.Make("127.0.0.1:39540").Bind(ref m_VmcDestInput), 54f),
+						Field("Apply",
+							XUIPrimaryButton.Make("Set", OnVmcDestinationApplyClicked).SetWidth(22f).Bind(ref m_VmcApplyBtn), 24f)
+					).SetPadding(0).SetSpacing(2f),
+
+					XUIText.Make("VMC: Disabled (127.0.0.1:39540)")
+						.SetAlign(TextAlignmentOptions.Center)
+						.SetFontSize(2.6f)
+						.SetColor(new Color(0.75f, 0.88f, 1f, 0.9f))
+						.Bind(ref m_VmcStatusText)
+				).SetPadding(1).SetSpacing(1.3f)
 			);
 		}
 
@@ -705,10 +784,27 @@ namespace Camera2.UI {
 
 					XUIHLayout.Make(
 						Field("Pitch X (°)",
-							XUISlider.Make().SetMinValue(-80f).SetMaxValue(80f).SetIncrements(1f).OnValueChanged(_ => OnWorldTransformChanged()).Bind(ref m_TpRotXSlider), 58f),
+							XUISlider.Make().SetMinValue(-80f).SetMaxValue(80f).SetIncrements(1f).OnValueChanged(_ => OnWorldTransformChanged()).Bind(ref m_TpRotXSlider), 38f),
 						Field("Yaw Y (°)",
-							XUISlider.Make().SetMinValue(-180f).SetMaxValue(180f).SetIncrements(1f).OnValueChanged(_ => OnWorldTransformChanged()).Bind(ref m_TpRotYSlider), 58f)
-					).SetPadding(0).SetSpacing(2f)
+							XUISlider.Make().SetMinValue(-180f).SetMaxValue(180f).SetIncrements(1f).OnValueChanged(_ => OnWorldTransformChanged()).Bind(ref m_TpRotYSlider), 38f),
+						Field("Roll Z (°)",
+							XUISlider.Make().SetMinValue(-180f).SetMaxValue(180f).SetIncrements(1f).OnValueChanged(_ => OnWorldTransformChanged()).Bind(ref m_TpRotZSlider), 38f)
+					).SetPadding(0).SetSpacing(2f),
+
+					XUIText.Make("Clipping Planes & World Camera Preview").SetFontSize(3.0f).SetColor(Color.yellow),
+					XUIHLayout.Make(
+						Field("NearZ Clip (m)",
+							XUISlider.Make().SetMinValue(0.01f).SetMaxValue(5.0f).SetIncrements(0.01f)
+								.SetFormatter(v => $"{v:F2}m")
+								.OnValueChanged(_ => OnClippingAndPreviewChanged(nearChanged: true)).Bind(ref m_NearZSlider), 58f),
+						Field("FarZ Clip (m)",
+							XUISlider.Make().SetMinValue(1f).SetMaxValue(1000f).SetIncrements(1f)
+								.SetFormatter(v => v >= 999.5f ? "5000m (Max)" : $"{v:F0}m")
+								.OnValueChanged(_ => OnClippingAndPreviewChanged(farChanged: true)).Bind(ref m_FarZSlider), 58f)
+					).SetPadding(0).SetSpacing(2f),
+
+					Field("World Cam Under Preview Screen (Positionable)",
+						XUIToggle.Make().OnValueChanged(_ => OnClippingAndPreviewChanged(underScreenChanged: true)).Bind(ref m_WorldCamUnderScreenToggle), 116f)
 				).SetPadding(1).SetSpacing(1.1f)
 			);
 		}
@@ -784,12 +880,50 @@ namespace Camera2.UI {
 					kv.Value?.SetValue(assigned, false);
 				}
 
+				var customScenes = ScenesManager.settings.customScenes;
+				bool hasCustomScenes = customScenes != null && customScenes.Count > 0;
+				m_ToggleCustomSceneBtn?.SetInteractable(hasCustomScenes);
+				m_DeleteCustomSceneBtn?.SetInteractable(hasCustomScenes);
+				if(m_CustomScenesSummaryText != null && m_CustomScenesSummaryText.Element != null) {
+					if(!hasCustomScenes) {
+						m_CustomScenesSummaryText.SetText("Custom Scenes: None defined");
+					} else {
+						var items = customScenes.Select(kv => {
+							bool hasCam = kv.Value != null && kv.Value.Contains(cam.name);
+							return hasCam ? $"<color=#55FF55><b>{kv.Key}</b></color> ({kv.Value.Count})" : $"{kv.Key} ({kv.Value?.Count ?? 0})";
+						});
+						m_CustomScenesSummaryText.SetText($"Custom Scenes: {string.Join(", ", items)}");
+					}
+				}
+
 				// Effects & Misc
 				m_ForceDepthToggle?.SetValue(s.PostProcessing.forceDepthTexture, false);
 				m_TransparencySlider?.SetValue(s.PostProcessing.transparencyThreshold, false);
 				m_OrthoToggle?.SetValue(s.orthographic, false);
 				m_FollowSpectatorToggle?.SetValue(s.Multiplayer.followSpectatorPlattform, false);
 				m_MoveScriptMenuToggle?.SetValue(s.MovementScript.enableInMenu, false);
+				m_MoveScriptMenuToggle?.SetInteractable(isTP);
+				m_MoveScriptOriginToggle?.SetValue(s.MovementScript.fromOrigin, false);
+				m_MoveScriptOriginToggle?.SetInteractable(isTP);
+				m_MoveScriptSelectBtn?.SetInteractable(isTP);
+				m_MoveScriptClearBtn?.SetInteractable(isTP && s.MovementScript.scriptList != null && s.MovementScript.scriptList.Length > 0);
+				if(m_MoveScriptStatusText != null && m_MoveScriptStatusText.Element != null) {
+					int availCount = MovementScriptManager.movementScripts?.Count ?? 0;
+					string activeScripts = (s.MovementScript.scriptList != null && s.MovementScript.scriptList.Length > 0)
+						? string.Join(", ", s.MovementScript.scriptList)
+						: "None";
+					m_MoveScriptStatusText.SetText($"Active Script(s): <b>{activeScripts}</b>  |  Available in folder: {availCount}");
+				}
+
+				bool vmcOn = s.VMCProtocol.mode != VMCMode.Disabled;
+				m_VmcEnabledToggle?.SetValue(vmcOn, false);
+				m_VmcEnabledToggle?.SetInteractable(isTP);
+				m_VmcDestInput?.SetValue(s.VMCProtocol.destination, false);
+				m_VmcApplyBtn?.SetInteractable(isTP);
+				if(m_VmcStatusText != null && m_VmcStatusText.Element != null) {
+					string vmcState = vmcOn ? $"<color=#55FF55>{s.VMCProtocol.mode}</color>" : "Disabled";
+					m_VmcStatusText.SetText($"VMC Protocol: <b>{vmcState}</b>  |  Target: {s.VMCProtocol.destination}");
+				}
 				m_FpsLimitSlider?.SetValue(s.FPSLimiter.fpsLimit, false);
 
 				// Display & World Pos
@@ -803,11 +937,17 @@ namespace Camera2.UI {
 				m_TpPosZSlider?.SetValue(rawPos.z, false);
 				m_TpRotXSlider?.SetValue(NormalizeAngle(rawRot.x), false);
 				m_TpRotYSlider?.SetValue(NormalizeAngle(rawRot.y), false);
+				m_TpRotZSlider?.SetValue(NormalizeAngle(rawRot.z), false);
 				m_TpPosXSlider?.SetInteractable(isTP);
 				m_TpPosYSlider?.SetInteractable(isTP);
 				m_TpPosZSlider?.SetInteractable(isTP);
 				m_TpRotXSlider?.SetInteractable(isTP);
 				m_TpRotYSlider?.SetInteractable(isTP);
+				m_TpRotZSlider?.SetInteractable(isTP);
+				m_NearZSlider?.SetValue(Mathf.Clamp(s.nearZ, 0.01f, 5.0f), false);
+				m_FarZSlider?.SetValue(Mathf.Clamp(s.farZ, 1f, 1000f), false);
+				m_WorldCamUnderScreenToggle?.SetValue(s.worldCamUnderScreen, false);
+				m_WorldCamUnderScreenToggle?.SetInteractable(isTP);
 			} finally {
 				m_UpdatingUI = false;
 			}
@@ -923,6 +1063,7 @@ namespace Camera2.UI {
 
 			SettingsView.cam.settings.farZ = dist;
 			SettingsView.cam.settings.Save();
+			RefreshUI();
 			Camera2Module.Instance?.RefreshRightView();
 		}
 
@@ -988,6 +1129,206 @@ namespace Camera2.UI {
 			Camera2Module.Instance?.RefreshAllViews();
 		}
 
+		private static bool IsBuiltInSceneName(string name) {
+			if(string.IsNullOrWhiteSpace(name))
+				return true;
+			if(string.Equals(name, "[Default Auto Scene]", StringComparison.OrdinalIgnoreCase))
+				return true;
+			foreach(var builtIn in Enum.GetNames(typeof(SceneTypes))) {
+				if(string.Equals(builtIn, name, StringComparison.OrdinalIgnoreCase))
+					return true;
+			}
+			return false;
+		}
+
+		private void OnCreateCustomSceneClicked() {
+			if(m_NewCustomSceneInput?.Element == null)
+				return;
+
+			var sceneName = m_NewCustomSceneInput.Element.GetValue()?.Trim();
+			if(string.IsNullOrEmpty(sceneName) || IsBuiltInSceneName(sceneName))
+				return;
+
+			if(ScenesManager.settings.customScenes == null)
+				ScenesManager.settings.customScenes = new Dictionary<string, List<string>>();
+
+			if(ScenesManager.settings.customScenes.ContainsKey(sceneName))
+				return;
+
+			var initialCams = new List<string>();
+			if(SettingsView.cam != null)
+				initialCams.Add(SettingsView.cam.name);
+
+			ScenesManager.settings.customScenes[sceneName] = initialCams;
+			ScenesManager.settings.Save();
+			m_NewCustomSceneInput.SetValue("", false);
+			Camera2Module.Instance?.RefreshAllViews();
+		}
+
+		private void OnToggleCamInCustomSceneClicked() {
+			var cam = SettingsView.cam;
+			var customScenes = ScenesManager.settings.customScenes;
+			if(cam == null || customScenes == null || customScenes.Count == 0)
+				return;
+
+			var keys = customScenes.Keys.ToList();
+			var labelToKey = new Dictionary<string, string>();
+			var options = new List<string>();
+			foreach(var key in keys) {
+				bool assigned = customScenes[key] != null && customScenes[key].Contains(cam.name);
+				string label = assigned ? $"[ON] {key}" : $"[OFF] {key}";
+				labelToKey[label] = key;
+				options.Add(label);
+			}
+
+			ShowDropdownModal(options, null, selected => {
+				try {
+					if(string.IsNullOrEmpty(selected) || !labelToKey.TryGetValue(selected, out var key))
+						return;
+
+					if(!customScenes.TryGetValue(key, out var list) || list == null) {
+						list = new List<string>();
+						customScenes[key] = list;
+					}
+
+					if(list.Contains(cam.name))
+						list.RemoveAll(c => c == cam.name);
+					else
+						list.Add(cam.name);
+
+					ScenesManager.settings.Save();
+					Camera2Module.Instance?.RefreshAllViews();
+				} finally {
+					CloseAllModals();
+					if(CGroup != null)
+						CGroup.blocksRaycasts = true;
+				}
+			});
+		}
+
+		private void OnDeleteCustomSceneClicked() {
+			var customScenes = ScenesManager.settings.customScenes;
+			if(customScenes == null || customScenes.Count == 0)
+				return;
+
+			var deletableKeys = customScenes.Keys.Where(k => !IsBuiltInSceneName(k)).ToList();
+			if(deletableKeys.Count == 0)
+				return;
+
+			ShowDropdownModal(deletableKeys, null, selected => {
+				CloseAllModals();
+				if(CGroup != null)
+					CGroup.blocksRaycasts = true;
+
+				if(string.IsNullOrEmpty(selected) || IsBuiltInSceneName(selected) || !customScenes.ContainsKey(selected))
+					return;
+
+				ShowConfirmationModal($"Delete custom scene '<b>{selected}</b>'?", confirmed => {
+					try {
+						if(!confirmed || IsBuiltInSceneName(selected))
+							return;
+
+						customScenes.Remove(selected);
+						if(ScenesManager.settings.customSceneBindings != null) {
+							var boundKeys = ScenesManager.settings.customSceneBindings
+								.Where(kv => kv.Value == selected)
+								.Select(kv => kv.Key)
+								.ToList();
+							foreach(var k in boundKeys)
+								ScenesManager.settings.customSceneBindings.Remove(k);
+						}
+
+						ScenesManager.settings.Save();
+						if(ScenesManager.isOnCustomScene)
+							ScenesManager.LoadGameScene(forceReload: true);
+
+						Camera2Module.Instance?.RefreshAllViews();
+					} finally {
+						CloseAllModals();
+						if(CGroup != null)
+							CGroup.blocksRaycasts = true;
+					}
+				});
+			});
+		}
+
+		private static void ResetMovementScriptMiddleware(Cam2 cam) {
+			if(cam?.middlewares == null)
+				return;
+			foreach(var m in cam.middlewares) {
+				if(m is Camera2.Middlewares.MovementScriptProcessor)
+					m.CamConfigReloaded();
+			}
+		}
+
+		private void OnSelectMovementScriptClicked() {
+			var cam = SettingsView.cam;
+			if(cam == null || cam.settings.type == CamType.FirstPerson)
+				return;
+
+			MovementScriptManager.LoadMovementScripts(reload: false);
+
+			const string noneLabel = "[None / Disabled]";
+			var options = new List<string> { noneLabel };
+			if(MovementScriptManager.movementScripts != null) {
+				foreach(var key in MovementScriptManager.movementScripts.Keys.OrderBy(k => k))
+					options.Add(key);
+			}
+
+			string current = (cam.settings.MovementScript.scriptList != null && cam.settings.MovementScript.scriptList.Length > 0)
+				? cam.settings.MovementScript.scriptList[0]
+				: noneLabel;
+
+			ShowDropdownModal(options, current, selected => {
+				try {
+					if(string.IsNullOrEmpty(selected))
+						return;
+
+					cam.settings.MovementScript.scriptList = selected == noneLabel
+						? new string[0]
+						: new[] { selected };
+					ResetMovementScriptMiddleware(cam);
+					cam.settings.Save();
+					RefreshUI();
+				} finally {
+					CloseAllModals();
+					if(CGroup != null)
+						CGroup.blocksRaycasts = true;
+				}
+			});
+		}
+
+		private void OnClearMovementScriptClicked() {
+			var cam = SettingsView.cam;
+			if(cam == null)
+				return;
+
+			cam.settings.MovementScript.scriptList = new string[0];
+			ResetMovementScriptMiddleware(cam);
+			cam.settings.Save();
+			RefreshUI();
+		}
+
+		private void OnVmcDestinationApplyClicked() {
+			var cam = SettingsView.cam;
+			if(cam == null || m_VmcDestInput?.Element == null)
+				return;
+
+			var raw = m_VmcDestInput.Element.GetValue()?.Trim();
+			if(string.IsNullOrEmpty(raw)) {
+				m_VmcDestInput.SetValue(cam.settings.VMCProtocol.destination, false);
+				return;
+			}
+
+			try {
+				cam.settings.VMCProtocol.destination = raw;
+				cam.settings.Save();
+			} catch(Exception ex) {
+				Plugin.Log?.Warn($"Invalid VMC destination '{raw}': {ex.Message}");
+			}
+			RefreshUI();
+		}
+
 		private void OnEffectsMiscChanged() {
 			if(m_UpdatingUI || SettingsView.cam == null)
 				return;
@@ -1006,10 +1347,17 @@ namespace Camera2.UI {
 				s.Multiplayer.followSpectatorPlattform = m_FollowSpectatorToggle.Element.GetValue();
 			if(m_MoveScriptMenuToggle?.Element != null)
 				s.MovementScript.enableInMenu = m_MoveScriptMenuToggle.Element.GetValue();
+			if(m_MoveScriptOriginToggle?.Element != null) {
+				s.MovementScript.fromOrigin = m_MoveScriptOriginToggle.Element.GetValue();
+				ResetMovementScriptMiddleware(cam);
+			}
+			if(m_VmcEnabledToggle?.Element != null && s.type == CamType.Positionable)
+				s.VMCProtocol.mode = m_VmcEnabledToggle.Element.GetValue() ? VMCMode.Sender : VMCMode.Disabled;
 			if(m_FpsLimitSlider?.Element != null)
 				s.FPSLimiter.fpsLimit = Mathf.RoundToInt(m_FpsLimitSlider.Element.GetValue());
 
 			s.Save();
+			RefreshUI();
 			Camera2Module.Instance?.RefreshRightView();
 		}
 
@@ -1055,10 +1403,31 @@ namespace Camera2.UI {
 				var r = s.targetRot;
 				if(m_TpRotXSlider?.Element != null) r.x = m_TpRotXSlider.Element.GetValue();
 				if(m_TpRotYSlider?.Element != null) r.y = m_TpRotYSlider.Element.GetValue();
+				if(m_TpRotZSlider?.Element != null) r.z = m_TpRotZSlider.Element.GetValue();
 				s.targetRot = r;
 			});
 			s.ApplyPositionAndRotation();
 			s.Save();
+		}
+
+		private void OnClippingAndPreviewChanged(bool nearChanged = false, bool farChanged = false, bool underScreenChanged = false) {
+			if(m_UpdatingUI || SettingsView.cam == null)
+				return;
+
+			var s = SettingsView.cam.settings;
+			if(farChanged && m_FarZSlider?.Element != null) {
+				float farVal = m_FarZSlider.Element.GetValue();
+				s.farZ = farVal >= 999.5f ? 5000f : farVal;
+				if(s.nearZ >= s.farZ)
+					s.nearZ = Mathf.Max(0.01f, s.farZ - 0.1f);
+			}
+			if(nearChanged && m_NearZSlider?.Element != null)
+				s.nearZ = Mathf.Min(m_NearZSlider.Element.GetValue(), Mathf.Max(0.01f, s.farZ - 0.1f));
+			if(underScreenChanged && m_WorldCamUnderScreenToggle?.Element != null && s.type == CamType.Positionable)
+				s.worldCamUnderScreen = m_WorldCamUnderScreenToggle.Element.GetValue();
+
+			s.Save();
+			Camera2Module.Instance?.RefreshRightView();
 		}
 	}
 

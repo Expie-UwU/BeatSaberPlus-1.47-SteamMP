@@ -28,6 +28,7 @@ namespace ChatPlexMod_SongChartVisualizer.UI
         private Transform                       m_RotationTarget    = null;
         private Transform                       m_RotationFollow    = null;
         private Func<float>                     m_GetSongTime       = null;
+        private bool                            m_IsPreview         = false;
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -69,6 +70,7 @@ namespace ChatPlexMod_SongChartVisualizer.UI
                 createFunc: () =>
                 {
                     var l_Line = new GameObject("", typeof(RectTransform), typeof(Image));
+                    l_Line.layer = CP_SDK.UI.UISystem.UILayer;
                     l_Line.transform.SetParent(m_GraphCanvas, false);
                     l_Line.SetActive(false);
 
@@ -147,35 +149,26 @@ namespace ChatPlexMod_SongChartVisualizer.UI
                 var l_PointCount = p_Graph.Points.Length;
                 for (var l_I = 0; l_I < l_PointCount; ++l_I)
                 {
-                    var l_PointX        = (float)l_I * (GraphAreaWidth / l_PointCount);
+                    var l_PointX        = l_PointCount > 1 ? ((float)l_I / (l_PointCount - 1)) * GraphAreaWidth : 0f;
                     var l_PointY        = ((p_Graph.Points[l_I].Y - l_MinValue) / (l_MaxValue - l_MinValue)) * GraphAreaHeight;
                     var l_CurrentPoint  = new Vector2(l_PointX, l_PointY);
-                    var l_Line          = m_LinePool.Get();
-                    var l_Direction     = (l_CurrentPoint - l_LastPoint).normalized;
-                    var l_Distance      = Vector2.Distance(l_LastPoint, l_CurrentPoint);
 
-                    l_Line.rectTransform.sizeDelta          = new Vector2(l_Distance, 2f);
-                    l_Line.rectTransform.anchoredPosition   = l_LastPoint + l_Direction * l_Distance * 0.5f;
-                    l_Line.rectTransform.localEulerAngles   = new Vector3(0, 0, Mathf.Atan2(l_Direction.y, l_Direction.x) * Mathf.Rad2Deg);
-
-                    m_Lines.Add(l_Line);
                     m_Points.Add(l_CurrentPoint);
 
+                    if (l_I > 0)
+                    {
+                        var l_Line      = m_LinePool.Get();
+                        var l_Direction = (l_CurrentPoint - l_LastPoint).normalized;
+                        var l_Distance  = Vector2.Distance(l_LastPoint, l_CurrentPoint);
+
+                        l_Line.rectTransform.sizeDelta          = new Vector2(l_Distance, 2f);
+                        l_Line.rectTransform.anchoredPosition   = l_LastPoint + l_Direction * l_Distance * 0.5f;
+                        l_Line.rectTransform.localEulerAngles   = new Vector3(0, 0, Mathf.Atan2(l_Direction.y, l_Direction.x) * Mathf.Rad2Deg);
+
+                        m_Lines.Add(l_Line);
+                    }
+
                     l_LastPoint = l_CurrentPoint;
-                }
-
-                if (l_LastPoint != default)
-                {
-                    var l_Line          = m_LinePool.Get();
-                    var l_Direction     = (new Vector2(GraphAreaWidth, 0.0f) - l_LastPoint).normalized;
-                    var l_Distance      = Vector2.Distance(l_LastPoint, new Vector2(GraphAreaWidth, 0.0f));
-
-                    l_Line.rectTransform.sizeDelta          = new Vector2(l_Distance, 2f);
-                    l_Line.rectTransform.anchoredPosition   = l_LastPoint + l_Direction * l_Distance * 0.5f;
-                    l_Line.rectTransform.localEulerAngles   = new Vector3(0, 0, Mathf.Atan2(l_Direction.y, l_Direction.x) * Mathf.Rad2Deg);
-
-                    m_Lines.Add(l_Line);
-                    m_Points.Add(new Vector2(GraphAreaWidth, 0.0f));
                 }
             }
 
@@ -205,6 +198,12 @@ namespace ChatPlexMod_SongChartVisualizer.UI
         /// <param name="p_GetSongTimeFunction">New function</param>
         internal void SetGetSongTimeFunction(Func<float> p_GetSongTimeFunction)
             => m_GetSongTime = p_GetSongTimeFunction;
+        /// <summary>
+        /// Set preview mode (allows cursor animation in Menu)
+        /// </summary>
+        /// <param name="p_IsPreview">Is preview mode active?</param>
+        internal void SetPreviewMode(bool p_IsPreview)
+            => m_IsPreview = p_IsPreview;
         /// <summary>
         /// Update visual style
         /// </summary>
@@ -239,18 +238,25 @@ namespace ChatPlexMod_SongChartVisualizer.UI
         /// </summary>
         private void FixedUpdate()
         {
-            if (m_Graph == null || m_GetSongTime == null || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Playing)
+            if (m_Graph == null || m_GetSongTime == null || m_Points.Count == 0)
                 return;
 
-            if (m_RotationFollow)
+            var l_IsPlaying = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing;
+            if (!l_IsPlaying && !m_IsPreview)
+                return;
+
+            if (l_IsPlaying && m_RotationFollow && m_RotationTarget)
                 m_RotationTarget.localRotation = m_RotationFollow.rotation;
 
-            var l_Progress  = m_Graph.SongTimeToProgress(m_GetSongTime());
-            var l_Low       = m_Points[m_Graph.ProgressToIndexLow(l_Progress)];
-            var l_HI        = m_Points[m_Graph.ProgressToIndexHi(l_Progress)];
+            var l_Progress  = Mathf.Clamp01(m_Graph.SongTimeToProgress(m_GetSongTime()));
+            var l_LowIdx    = Mathf.Clamp(m_Graph.ProgressToIndexLow(l_Progress), 0, m_Points.Count - 1);
+            var l_HiIdx     = Mathf.Clamp(m_Graph.ProgressToIndexHi(l_Progress), 0, m_Points.Count - 1);
+            var l_Low       = m_Points[l_LowIdx];
+            var l_HI        = m_Points[l_HiIdx];
+            var l_T         = m_Graph.ProgressToIndexRelativeVirtual(l_Progress);
             var l_PointPos  = new Vector2(
-                l_Progress * GraphAreaWidth,
-                Mathf.Lerp(l_Low.y, l_HI.y, m_Graph.ProgressToIndexRelativeVirtual(l_Progress))
+                Mathf.Lerp(l_Low.x, l_HI.x, l_T),
+                Mathf.Lerp(l_Low.y, l_HI.y, l_T)
             );
 
             m_PointRTransform.anchoredPosition = l_PointPos;

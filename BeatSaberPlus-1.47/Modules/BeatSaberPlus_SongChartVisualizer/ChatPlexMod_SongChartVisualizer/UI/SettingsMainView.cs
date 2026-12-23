@@ -11,6 +11,7 @@ namespace ChatPlexMod_SongChartVisualizer.UI
         private XUIToggle m_ShowLockIcon;
         private XUIToggle m_ShowNPSLegend;
         private XUIToggle m_FollowEnvironementRotations;
+        private XUIToggle m_ShowInMultiplayer;
 
         private XUIColorInput m_BackgroundColor;
         private XUIColorInput m_CursorColor;
@@ -42,7 +43,10 @@ namespace ChatPlexMod_SongChartVisualizer.UI
                         XUIToggle.Make().SetValue(l_Config.AlignWithFloor).Bind(ref m_AlignWithFloor),
 
                         XUIText.Make("Show lock icon for movement"),
-                        XUIToggle.Make().SetValue(l_Config.ShowLockIcon).Bind(ref m_ShowLockIcon)
+                        XUIToggle.Make().SetValue(l_Config.ShowLockIcon).Bind(ref m_ShowLockIcon),
+
+                        XUIText.Make("Show in Multiplayer"),
+                        XUIToggle.Make().SetValue(l_Config.ShowInMultiplayer).Bind(ref m_ShowInMultiplayer)
                     )
                     .SetSpacing(1)
                     .SetWidth(40.0f)
@@ -131,8 +135,9 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             l_Config.ShowLockIcon               = m_ShowLockIcon.Element.GetValue();
             l_Config.ShowNPSLegend              = m_ShowNPSLegend.Element.GetValue();
             l_Config.FollowEnvironementRotation = m_FollowEnvironementRotations.Element.GetValue();
+            l_Config.ShowInMultiplayer          = m_ShowInMultiplayer.Element.GetValue();
 
-            SCVConfig.Instance.CursorColor      = m_BackgroundColor.Element.GetValue();
+            SCVConfig.Instance.BackgroundColor  = m_BackgroundColor.Element.GetValue();
             SCVConfig.Instance.CursorColor      = m_CursorColor.Element.GetValue();
             SCVConfig.Instance.LineColor        = m_LineColor.Element.GetValue();
             SCVConfig.Instance.LegendColor      = m_LegendColor.Element.GetValue();
@@ -163,8 +168,9 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             m_ShowLockIcon                  .SetValue(l_Config.ShowLockIcon);
             m_ShowNPSLegend                 .SetValue(l_Config.ShowNPSLegend);
             m_FollowEnvironementRotations   .SetValue(l_Config.FollowEnvironementRotation);
+            m_ShowInMultiplayer             .SetValue(l_Config.ShowInMultiplayer);
 
-            m_BackgroundColor   .SetValue(SCVConfig.Instance.CursorColor);
+            m_BackgroundColor   .SetValue(SCVConfig.Instance.BackgroundColor);
             m_CursorColor       .SetValue(SCVConfig.Instance.CursorColor);
             m_LineColor         .SetValue(SCVConfig.Instance.LineColor);
             m_LegendColor       .SetValue(SCVConfig.Instance.LegendColor);

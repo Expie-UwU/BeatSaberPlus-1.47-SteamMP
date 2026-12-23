@@ -25,15 +25,41 @@ namespace ChatPlexMod_SteamMultiplayer
         internal GameplaySync GameplaySync { get; private set; }
         internal AvatarSyncManager AvatarSync { get; private set; }
 
+        internal enum ELeftPanelMode
+        {
+            Modifiers,
+            QuickSongs,
+            Settings
+        }
+
         internal static bool IsSelectingSongInSolo { get; set; }
+
+        internal string MenuBadgeText
+        {
+            get
+            {
+                if (LobbyManager != null && LobbyManager.IsInLobby)
+                {
+                    int l_Count = LobbyManager.GetMembersSnapshot().Count;
+                    return $"Steam Multiplayer ({l_Count}p)";
+                }
+                return "Steam Multiplayer";
+            }
+        }
+
+        internal ELeftPanelMode LeftPanelMode => m_LeftPanelMode;
 
         private Harmony m_Harmony;
         private UI.LobbyView m_LobbyView;
         private UI.LobbyModifiersView m_ModifiersView;
+        private UI.SongListView m_SongListView;
+        private UI.LobbySettingsView m_SettingsView;
         private UI.PlayersResultsView m_PlayersResultsView;
+        private ELeftPanelMode m_LeftPanelMode = ELeftPanelMode.Modifiers;
         private Transform m_HudRoot;
         private CP_SDK.UI.Components.CFloatingPanel m_HudPanel;
         private UI.ScoreboardHUDView m_HudView;
+        private Vector3 m_HudPanelBaseScale = Vector3.one;
 
         private Transform m_RankRoot;
         private CP_SDK.UI.Components.CFloatingPanel m_RankPanel;
@@ -44,6 +70,8 @@ namespace ChatPlexMod_SteamMultiplayer
         private TopBannerView m_BannerView;
         private float m_LastMenuScoreRefreshTime;
         private string m_SpectateTargetName;
+        private int m_SpectateIndex;
+        private int m_SpectateTotal;
 
         private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
         {
@@ -62,16 +90,19 @@ namespace ChatPlexMod_SteamMultiplayer
                 .BuildUI(transform);
             }
 
-            public void SetSpectating(string p_TargetName, int p_Index, int p_Total)
+            public void SetSpectating(string p_TargetName, int p_Index, int p_Total, string p_LiveStats = null)
             {
                 m_SpectatingName = p_TargetName;
                 if (!string.IsNullOrEmpty(p_TargetName))
                 {
                     string l_SwitchHint = p_Total > 1 ? "[Right Trigger / Tab] Next Player   |   " : "";
+                    string l_StatsBlock = string.IsNullOrEmpty(p_LiveStats)
+                        ? string.Empty
+                        : $"\n<size=40%>{p_LiveStats}</size>";
                     CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                     {
                         if (m_Text != null && m_Text.Element != null)
-                            m_Text.SetText($"<size=46%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color> <color=#AAAAAA>({p_Index}/{p_Total})</color></size>\n<size=32%><color=#CCCCCC>{l_SwitchHint}[Hold Left Trigger / Pause -> Menu] Exit</color></size>");
+                            m_Text.SetText($"<size=44%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color> <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=28%><color=#CCCCCC>{l_SwitchHint}[Hold Left Trigger / Pause -> Menu] Exit</color></size>");
                     });
                 }
             }
@@ -194,8 +225,92 @@ namespace ChatPlexMod_SteamMultiplayer
             DestroyHUD();
             DestroyBanner();
             CP_SDK.UI.UISystem.DestroyUI(ref m_PlayersResultsView);
+            CP_SDK.UI.UISystem.DestroyUI(ref m_SettingsView);
+            CP_SDK.UI.UISystem.DestroyUI(ref m_SongListView);
             CP_SDK.UI.UISystem.DestroyUI(ref m_ModifiersView);
             CP_SDK.UI.UISystem.DestroyUI(ref m_LobbyView);
+        }
+
+        private CP_SDK.UI.IViewController GetLeftViewControllerForMode(ELeftPanelMode p_Mode)
+        {
+            switch (p_Mode)
+            {
+                case ELeftPanelMode.QuickSongs:
+                    if (m_SongListView == null)
+                        m_SongListView = CP_SDK.UI.UISystem.CreateViewController<UI.SongListView>();
+                    return m_SongListView;
+
+                case ELeftPanelMode.Settings:
+                    if (m_SettingsView == null)
+                        m_SettingsView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbySettingsView>();
+                    return m_SettingsView;
+
+                default:
+                    if (m_ModifiersView == null)
+                        m_ModifiersView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyModifiersView>();
+                    return m_ModifiersView;
+            }
+        }
+
+        internal void SetLeftPanelMode(ELeftPanelMode p_Mode)
+        {
+            m_LeftPanelMode = p_Mode;
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (m_LobbyView == null)
+                    m_LobbyView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyView>();
+                if (m_PlayersResultsView == null)
+                    m_PlayersResultsView = CP_SDK.UI.UISystem.CreateViewController<UI.PlayersResultsView>();
+
+                var l_LeftView = GetLeftViewControllerForMode(m_LeftPanelMode);
+                CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.ChangeViewControllers(m_LobbyView, l_LeftView, m_PlayersResultsView);
+
+                m_LobbyView?.RefreshUI();
+                if (m_LeftPanelMode == ELeftPanelMode.QuickSongs)
+                    m_SongListView?.RenderPage();
+                else if (m_LeftPanelMode == ELeftPanelMode.Settings)
+                    m_SettingsView?.RefreshUI();
+                else
+                    m_ModifiersView?.RefreshUI();
+            });
+        }
+
+        internal void ApplyHUDSettings()
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                float l_Scale = Mathf.Clamp(SMConfig.Instance.HUDScale, 0.5f, 1.5f);
+                float l_Opacity = Mathf.Clamp01(SMConfig.Instance.HUDOpacity);
+
+                if (m_HudRoot != null)
+                {
+                    m_HudRoot.localScale = Vector3.one;
+                    if (CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing)
+                    {
+                        bool l_ShowHud = SMConfig.Instance.ShowInGameHUD && LobbyManager != null && LobbyManager.IsInLobby;
+                        m_HudRoot.gameObject.SetActive(l_ShowHud);
+                    }
+                }
+
+                if (m_HudPanel != null)
+                {
+                    m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, l_Opacity));
+                    if (m_HudPanel.RTransform != null)
+                        m_HudPanel.RTransform.localScale = m_HudPanelBaseScale * l_Scale;
+                }
+
+                if (m_RankRoot != null && CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Playing)
+                {
+                    bool l_ShowRank = (GameplaySync != null && GameplaySync.IsSpectating)
+                        || (SMConfig.Instance.ShowInGameHUD && LobbyManager != null && LobbyManager.IsInLobby);
+                    m_RankRoot.gameObject.SetActive(l_ShowRank);
+                }
+
+                m_HudView?.RefreshScores(true);
+                AvatarSync?.RefreshFromConfig();
+                m_LobbyView?.RefreshUI();
+                m_SongListView?.RenderPage();
+            });
         }
 
         protected override (CP_SDK.UI.IViewController, CP_SDK.UI.IViewController, CP_SDK.UI.IViewController) GetSettingsViewControllersImplementation()
@@ -204,10 +319,14 @@ namespace ChatPlexMod_SteamMultiplayer
                 m_LobbyView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyView>();
             if (m_ModifiersView == null)
                 m_ModifiersView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbyModifiersView>();
+            if (m_SongListView == null)
+                m_SongListView = CP_SDK.UI.UISystem.CreateViewController<UI.SongListView>();
+            if (m_SettingsView == null)
+                m_SettingsView = CP_SDK.UI.UISystem.CreateViewController<UI.LobbySettingsView>();
             if (m_PlayersResultsView == null)
                 m_PlayersResultsView = CP_SDK.UI.UISystem.CreateViewController<UI.PlayersResultsView>();
 
-            return (m_LobbyView, m_ModifiersView, m_PlayersResultsView);
+            return (m_LobbyView, GetLeftViewControllerForMode(m_LeftPanelMode), m_PlayersResultsView);
         }
 
         private void OnMenuSceneLoaded()
@@ -221,6 +340,8 @@ namespace ChatPlexMod_SteamMultiplayer
             UpdateBanner();
             m_LobbyView?.RefreshUI();
             m_ModifiersView?.RefreshUI();
+            m_SongListView?.RenderPage();
+            m_SettingsView?.RefreshUI();
             m_PlayersResultsView?.RefreshUI();
         }
 
@@ -229,6 +350,8 @@ namespace ChatPlexMod_SteamMultiplayer
             UpdateBanner();
             m_LobbyView?.RefreshUI();
             m_ModifiersView?.RefreshUI();
+            m_SongListView?.RenderPage();
+            m_SettingsView?.RefreshUI();
             m_PlayersResultsView?.RefreshUI();
             m_HudView?.RefreshScores();
             RefreshUnderTrackRank();
@@ -320,6 +443,8 @@ namespace ChatPlexMod_SteamMultiplayer
         {
             string l_TargetName = p_Spectating ? p_TargetName : null;
             m_SpectateTargetName = l_TargetName;
+            m_SpectateIndex = p_Index;
+            m_SpectateTotal = p_Total;
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
                 if (m_HudRoot != null)
@@ -342,8 +467,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 }
 
                 m_RankView?.SetSpectating(l_TargetName, p_Index, p_Total);
-                if (!p_Spectating)
-                    RefreshUnderTrackRank();
+                RefreshUnderTrackRank();
             });
         }
 
@@ -385,7 +509,29 @@ namespace ChatPlexMod_SteamMultiplayer
             if (m_RankView == null || LobbyManager == null || !LobbyManager.IsInLobby)
                 return;
 
-            var l_Members = LobbyManager.GetMembersSnapshot()
+            var l_Snapshot = LobbyManager.GetMembersSnapshot();
+
+            if (GameplaySync != null && GameplaySync.IsSpectating)
+            {
+                ulong l_TargetId = GameplaySync.SpectateTargetSteamId;
+                var l_Target = l_Snapshot.FirstOrDefault(x => x.SteamId.m_SteamID == l_TargetId);
+                string l_TargetName = l_Target?.Name ?? m_SpectateTargetName ?? "Player";
+                string l_StatsLine = null;
+                if (l_Target != null)
+                {
+                    string l_Grade = UI.ScoreFormatHelper.GetRankLabel(l_Target.LiveAccuracy);
+                    string l_ComboTag = l_Target.Failed
+                        ? "<color=#FF5555>FAIL</color>"
+                        : (l_Target.FullCombo ? "<color=#55FF55>FC</color>" : $"<color=#FFAA55>{l_Target.LiveMisses}m</color>");
+                    string l_PauseTag = l_Target.IsPaused ? " <color=#FFCC33>[PAUSED]</color>" : string.Empty;
+                    l_StatsLine = $"<b>[{l_Grade}]</b> {l_Target.LiveAccuracy:F1}%  |  {l_Target.LiveScore:N0}  |  {l_Target.LiveCombo}x ({l_ComboTag}){l_PauseTag}";
+                }
+
+                m_RankView.SetSpectating(l_TargetName, Mathf.Max(1, m_SpectateIndex), Mathf.Max(1, m_SpectateTotal), l_StatsLine);
+                return;
+            }
+
+            var l_Members = l_Snapshot
                 .OrderByDescending(x => x.LiveScore)
                 .ToList();
             ulong l_LocalId = Steamworks.SteamAPI.IsSteamRunning() ? Steamworks.SteamUser.GetSteamID().m_SteamID : 0;
@@ -422,8 +568,14 @@ namespace ChatPlexMod_SteamMultiplayer
                 m_HudPanel.SetSize(new Vector2(85f, 42f));
                 m_HudPanel.SetTransformDirect(new Vector3(-2.35f, 2.25f, 3.4f), new Vector3(-8f, -30f, 0f));
                 m_HudPanel.SetBackground(true);
-                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, 0.42f));
+                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, Mathf.Clamp01(SMConfig.Instance.HUDOpacity)));
                 m_HudPanel.SetRadius(140f);
+                m_HudRoot.localScale = Vector3.one;
+                if (m_HudPanel.RTransform != null)
+                {
+                    m_HudPanelBaseScale = m_HudPanel.RTransform.localScale;
+                    m_HudPanel.RTransform.localScale = m_HudPanelBaseScale * Mathf.Clamp(SMConfig.Instance.HUDScale, 0.5f, 1.5f);
+                }
 
                 m_HudView = CP_SDK.UI.UISystem.CreateViewController<UI.ScoreboardHUDView>();
                 m_HudPanel.SetViewController(m_HudView);

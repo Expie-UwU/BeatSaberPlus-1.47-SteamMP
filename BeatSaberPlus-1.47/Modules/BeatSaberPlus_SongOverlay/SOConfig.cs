@@ -8,6 +8,7 @@ namespace BeatSaberPlus_SongOverlay
     internal class SOConfig : CP_SDK.Config.JsonConfig<SOConfig>
     {
         [JsonProperty] internal bool Enabled = true;
+        [JsonProperty] internal int ServerPort = 2947;
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -28,7 +29,8 @@ namespace BeatSaberPlus_SongOverlay
         /// <param name="p_OnCreation">On creation</param>
         protected override void OnInit(bool p_OnCreation)
         {
-
+            if (ServerPort < 1024 || ServerPort > 65535)
+                ServerPort = 2947;
         }
     }
 }

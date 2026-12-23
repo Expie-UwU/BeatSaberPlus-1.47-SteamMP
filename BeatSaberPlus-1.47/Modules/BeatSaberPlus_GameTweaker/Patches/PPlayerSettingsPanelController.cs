@@ -76,9 +76,12 @@ namespace BeatSaberPlus_GameTweaker.Patches
             m_NoteJumpDurationTypeSettingsDropdown              = ____noteJumpDurationTypeSettingsDropdown;
             m_NoteJumpFixedDurationSettingsController           = ____noteJumpFixedDurationSettingsController;
 
+            if (!GTConfig.Instance.Enabled)
+                return;
+
             try
             {
-                if (!m_CustomReactionTime)
+                if (!m_CustomReactionTime && m_NoteJumpFixedDurationSettingsController && m_NoteJumpFixedDurationSettingsController.values != null && m_NoteJumpFixedDurationSettingsController.values.Length > 0)
                 {
                     var l_StartReactTime        = m_NoteJumpFixedDurationSettingsController.values[0];
                     var l_NewReactionTimeList   = new List<float>();
@@ -103,8 +106,12 @@ namespace BeatSaberPlus_GameTweaker.Patches
                         m_CustomReactionTime.SetFormatter(CP_SDK.UI.ValueFormatters.MillisecondsShort);
                         m_CustomReactionTime.OnValueChanged((x) =>
                         {
-                            int l_ValueIndex = (int)(x - (l_StartReactTime * 1000f));
-                            m_NoteJumpFixedDurationSettingsController.SetValue(m_NoteJumpFixedDurationSettingsController.values[l_ValueIndex], true);
+                            var l_Values = m_NoteJumpFixedDurationSettingsController.values;
+                            if (l_Values != null && l_Values.Length > 0)
+                            {
+                                int l_ValueIndex = Mathf.Clamp((int)(x - (l_StartReactTime * 1000f)), 0, l_Values.Length - 1);
+                                m_NoteJumpFixedDurationSettingsController.SetValue(l_Values[l_ValueIndex], true);
+                            }
                         });
                         m_CustomReactionTime.SetValue((int)(m_NoteJumpFixedDurationSettingsController.value * 1000f), false);
                     }
@@ -116,11 +123,8 @@ namespace BeatSaberPlus_GameTweaker.Patches
             }
 
             /// Apply
-            if (GTConfig.Instance.Enabled)
-                SetReorderEnabled(GTConfig.Instance.PlayerOptions.ReorderPlayerSettings, GTConfig.Instance.PlayerOptions.OverrideLightIntensityOption);
-
-            if (GTConfig.Instance.Enabled)
-                SetLightsOptionMerging(GTConfig.Instance.PlayerOptions.MergeLightPressetOptions);
+            SetReorderEnabled(GTConfig.Instance.PlayerOptions.ReorderPlayerSettings, GTConfig.Instance.PlayerOptions.OverrideLightIntensityOption);
+            SetLightsOptionMerging(GTConfig.Instance.PlayerOptions.MergeLightPressetOptions);
         }
         /// <summary>
         /// Refresh prefix
@@ -130,6 +134,9 @@ namespace BeatSaberPlus_GameTweaker.Patches
         [HarmonyPostfix]
         internal static void Refresh_Postfix()
         {
+            if (!GTConfig.Instance.Enabled)
+                return;
+
             if (GTConfig.Instance.PlayerOptions.MergeLightPressetOptions
                 && m_EnvironmentEffectsFilterDefaultPresetDropdown
                 && m_EnvironmentEffectsFilterExpertPlusPresetDropdown)

@@ -17,16 +17,17 @@ namespace BeatSaberPlus_SongOverlay.Network
     /// </summary>
     class OverlayServer
     {
-        private const int SERVER_PORT = 2947;
+        private const int DEFAULT_SERVER_PORT = 2947;
         private const int PROTOCOL_VERSION = 1;
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
 
         private static HttpServer m_HttpServer;
-        private static bool m_ThreadRunning = true;
-        private static bool m_HavingClients = false;
-        private static List<OverlaySession> m_Clients = new List<OverlaySession>();
+        private static volatile bool m_ThreadRunning = true;
+        private static volatile bool m_HavingClients = false;
+        private static readonly List<OverlaySession> m_Clients = new List<OverlaySession>();
+        private static readonly object m_EventLock = new object();
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -38,11 +39,19 @@ namespace BeatSaberPlus_SongOverlay.Network
         private static Models.Event m_ResumeEvent       = new Models.Event() { resumeTime = 0 };
         private static Models.Event m_ScoreEvent        = new Models.Event() { scoreEvent = new Models.Score() };
 
-        private static bool m_MapInfoEventQueued;
-        private static bool m_GameStateEventQueued;
-        private static bool m_PauseEventQueued;
-        private static bool m_ResumeEventQueued;
-        private static bool m_ScoreEventQueued;
+        /// Thread-safe serialized JSON snapshots & pending broadcast payloads (always serialized on main thread)
+        private static string m_LastMapInfoPayload;
+        private static string m_LastGameStatePayload;
+        private static string m_LastPausePayload;
+        private static string m_LastResumePayload;
+        private static string m_LastScorePayload;
+        private static bool   m_SnapshotIsPaused;
+
+        private static string m_PendingMapInfoPayload;
+        private static string m_PendingGameStatePayload;
+        private static string m_PendingResumePayload;
+        private static string m_PendingPausePayload;
+        private static string m_PendingScorePayload;
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -84,91 +93,116 @@ namespace BeatSaberPlus_SongOverlay.Network
             CP_SDK_BS.Game.Logic.OnSceneChange += Logic_OnSceneChange;
             Application.quitting += Stop;
 
-            /// Prepare events
+            /// Prepare events and initial thread-safe snapshots on main thread
             m_GameStateEvent.FeedEvent();
             m_MapInfoEvent.FeedEvent();
             m_PauseEvent.FeedEvent();
             m_ResumeEvent.FeedEvent();
             m_ScoreEvent.FeedEvent();
 
+            lock (m_EventLock)
+            {
+                m_LastGameStatePayload  = JsonConvert.SerializeObject(m_GameStateEvent);
+                m_LastMapInfoPayload    = JsonConvert.SerializeObject(m_MapInfoEvent);
+                m_LastPausePayload      = JsonConvert.SerializeObject(m_PauseEvent);
+                m_LastResumePayload     = JsonConvert.SerializeObject(m_ResumeEvent);
+                m_LastScorePayload      = JsonConvert.SerializeObject(m_ScoreEvent);
+                m_SnapshotIsPaused      = false;
+
+                m_PendingMapInfoPayload     = null;
+                m_PendingGameStatePayload   = null;
+                m_PendingResumePayload      = null;
+                m_PendingPausePayload       = null;
+                m_PendingScorePayload       = null;
+            }
+
             m_ThreadRunning = true;
+
+            var l_GameVersion = Application.version;
 
             /// Start web socket server
             new Thread(() =>
             {
                 var l_WaitCount = 0;
-                while (string.IsNullOrEmpty(CP_SDK_BS.Game.UserPlatform.GetUserID()) && l_WaitCount < 20)
+                while (m_ThreadRunning && string.IsNullOrEmpty(CP_SDK_BS.Game.UserPlatform.GetUserID()) && l_WaitCount < 20)
                 {
                     Thread.Sleep(1000);
                     l_WaitCount++;
                 }
 
+                if (!m_ThreadRunning)
+                    return;
+
                 var l_Handshake = new JObject()
                 {
                     ["_type"]               = "handshake",
                     ["protocolVersion"]     = PROTOCOL_VERSION,
-                    ["gameVersion"]         = Application.version,
+                    ["gameVersion"]         = l_GameVersion,
                     ["playerName"]          = CP_SDK_BS.Game.UserPlatform.GetUserName(),
                     ["playerPlatformId"]    = CP_SDK_BS.Game.UserPlatform.GetUserID(),
                 };
 
+                string l_HandshakeJson;
 #if DEBUG
-                m_Handshake = JsonConvert.SerializeObject(l_Handshake, Formatting.Indented);
+                l_HandshakeJson = JsonConvert.SerializeObject(l_Handshake, Formatting.Indented);
 #else
-                m_Handshake = JsonConvert.SerializeObject(l_Handshake);
+                l_HandshakeJson = JsonConvert.SerializeObject(l_Handshake);
 #endif
+                lock (m_EventLock)
+                    m_Handshake = l_HandshakeJson;
 
                 InitServer();
 
                 while (m_ThreadRunning)
                 {
-                    if (m_HavingClients)
+                    string l_MapInfo    = null;
+                    string l_GameState  = null;
+                    string l_Resume     = null;
+                    string l_Pause      = null;
+                    string l_Score      = null;
+
+                    lock (m_EventLock)
+                    {
+                        l_MapInfo   = m_PendingMapInfoPayload;      m_PendingMapInfoPayload     = null;
+                        l_GameState = m_PendingGameStatePayload;    m_PendingGameStatePayload   = null;
+                        l_Resume    = m_PendingResumePayload;       m_PendingResumePayload      = null;
+                        l_Pause     = m_PendingPausePayload;        m_PendingPausePayload       = null;
+                        l_Score     = m_PendingScorePayload;        m_PendingScorePayload       = null;
+                    }
+
+                    if (m_HavingClients
+                        && (l_MapInfo != null || l_GameState != null || l_Resume != null || l_Pause != null || l_Score != null))
                     {
                         lock (m_Clients)
                         {
-                            if (m_MapInfoEventQueued)
+                            if (l_MapInfo != null)
                             {
-                                var l_SerializedData = JsonConvert.SerializeObject(m_MapInfoEvent);
-                                m_MapInfoEventQueued = false;
-
                                 for (int l_I = 0; l_I < m_Clients.Count; ++l_I)
-                                    m_Clients[l_I].SendData(l_SerializedData);
+                                    m_Clients[l_I].SendData(l_MapInfo);
                             }
 
-                            if (m_GameStateEventQueued)
+                            if (l_GameState != null)
                             {
-                                var l_SerializedData = JsonConvert.SerializeObject(m_GameStateEvent);
-                                m_GameStateEventQueued = false;
-
                                 for (int l_I = 0; l_I < m_Clients.Count; ++l_I)
-                                    m_Clients[l_I].SendData(l_SerializedData);
+                                    m_Clients[l_I].SendData(l_GameState);
                             }
 
-                            if (m_ResumeEventQueued)
+                            if (l_Resume != null)
                             {
-                                var l_SerializedData = JsonConvert.SerializeObject(m_ResumeEvent);
-                                m_ResumeEventQueued = false;
-
                                 for (int l_I = 0; l_I < m_Clients.Count; ++l_I)
-                                    m_Clients[l_I].SendData(l_SerializedData);
+                                    m_Clients[l_I].SendData(l_Resume);
                             }
 
-                            if (m_PauseEventQueued)
+                            if (l_Pause != null)
                             {
-                                var l_SerializedData = JsonConvert.SerializeObject(m_PauseEvent);
-                                m_PauseEventQueued = false;
-
                                 for (int l_I = 0; l_I < m_Clients.Count; ++l_I)
-                                    m_Clients[l_I].SendData(l_SerializedData);
+                                    m_Clients[l_I].SendData(l_Pause);
                             }
 
-                            if (m_ScoreEventQueued)
+                            if (l_Score != null)
                             {
-                                var l_SerializedData = JsonConvert.SerializeObject(m_ScoreEvent);
-                                m_ScoreEventQueued = false;
-
                                 for (int l_I = 0; l_I < m_Clients.Count; ++l_I)
-                                    m_Clients[l_I].SendData(l_SerializedData);
+                                    m_Clients[l_I].SendData(l_Score);
                             }
                         }
                     }
@@ -184,11 +218,77 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// </summary>
         internal static void Stop()
         {
-            /// Unbing events
+            /// Unbind events
             Application.quitting -= Stop;
             CP_SDK_BS.Game.Logic.OnSceneChange -= Logic_OnSceneChange;
 
             m_ThreadRunning = false;
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// Serialize and enqueue map info event on main thread
+        /// </summary>
+        private static void QueueMapInfoEvent()
+        {
+            var l_Json = JsonConvert.SerializeObject(m_MapInfoEvent);
+            lock (m_EventLock)
+            {
+                m_LastMapInfoPayload    = l_Json;
+                m_PendingMapInfoPayload = l_Json;
+            }
+        }
+        /// <summary>
+        /// Serialize and enqueue game state event on main thread
+        /// </summary>
+        private static void QueueGameStateEvent()
+        {
+            var l_Json = JsonConvert.SerializeObject(m_GameStateEvent);
+            lock (m_EventLock)
+            {
+                m_LastGameStatePayload    = l_Json;
+                m_PendingGameStatePayload = l_Json;
+            }
+        }
+        /// <summary>
+        /// Serialize and enqueue score event on main thread
+        /// </summary>
+        private static void QueueScoreEvent()
+        {
+            var l_Json = JsonConvert.SerializeObject(m_ScoreEvent);
+            lock (m_EventLock)
+            {
+                m_LastScorePayload    = l_Json;
+                m_PendingScorePayload = l_Json;
+            }
+        }
+        /// <summary>
+        /// Serialize and enqueue pause event on main thread
+        /// </summary>
+        private static void QueuePauseEvent()
+        {
+            var l_Json = JsonConvert.SerializeObject(m_PauseEvent);
+            lock (m_EventLock)
+            {
+                m_SnapshotIsPaused    = true;
+                m_LastPausePayload    = l_Json;
+                m_PendingPausePayload = l_Json;
+            }
+        }
+        /// <summary>
+        /// Serialize and enqueue resume event on main thread
+        /// </summary>
+        private static void QueueResumeEvent()
+        {
+            var l_Json = JsonConvert.SerializeObject(m_ResumeEvent);
+            lock (m_EventLock)
+            {
+                m_SnapshotIsPaused     = false;
+                m_LastResumePayload    = l_Json;
+                m_PendingResumePayload = l_Json;
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -210,30 +310,40 @@ namespace BeatSaberPlus_SongOverlay.Network
 
             try
             {
-                p_Client.SendData(m_Handshake);
+                string l_Handshake;
+                string l_MapInfo;
+                string l_Score;
+                string l_GameState;
+                string l_Pause;
+                string l_Resume;
+                bool   l_IsPaused;
+
+                lock (m_EventLock)
+                {
+                    l_Handshake = m_Handshake;
+                    l_MapInfo   = m_LastMapInfoPayload;
+                    l_Score     = m_LastScorePayload;
+                    l_GameState = m_LastGameStatePayload;
+                    l_Pause     = m_LastPausePayload;
+                    l_Resume    = m_LastResumePayload;
+                    l_IsPaused  = m_SnapshotIsPaused;
+                }
+
+                p_Client.SendData(l_Handshake);
 
                 if (CP_SDK_BS.Game.Logic.ActiveScene == CP_SDK_BS.Game.Logic.ESceneType.Playing)
                 {
-                    p_Client.SendData(JsonConvert.SerializeObject(m_MapInfoEvent));
-                    p_Client.SendData(JsonConvert.SerializeObject(m_ScoreEvent));
-                    p_Client.SendData(JsonConvert.SerializeObject(m_GameStateEvent));
+                    if (l_MapInfo != null)      p_Client.SendData(l_MapInfo);
+                    if (l_Score != null)        p_Client.SendData(l_Score);
+                    if (l_GameState != null)    p_Client.SendData(l_GameState);
 
-                    if (m_PauseController)
-                    {
-                        if (m_IsPaused)
-                        {
-                            m_PauseEvent.pauseTime = m_AudioTimeSyncController.songTime;
-                            p_Client.SendData(JsonConvert.SerializeObject(m_PauseEvent));
-                        }
-                        else
-                        {
-                            m_ResumeEvent.resumeTime = m_AudioTimeSyncController.songTime;
-                            p_Client.SendData(JsonConvert.SerializeObject(m_ResumeEvent));
-                        }
-                    }
+                    if (l_IsPaused && l_Pause != null)
+                        p_Client.SendData(l_Pause);
+                    else if (!l_IsPaused && l_Resume != null)
+                        p_Client.SendData(l_Resume);
                 }
-                else
-                    p_Client.SendData(JsonConvert.SerializeObject(m_GameStateEvent));
+                else if (l_GameState != null)
+                    p_Client.SendData(l_GameState);
             }
             catch (System.Exception p_Exception)
             {
@@ -297,12 +407,13 @@ namespace BeatSaberPlus_SongOverlay.Network
             {
                 m_IsPaused                  = false;
                 m_ScoreController           = null;
+                m_ComboController           = null;
+                m_GameEnergyCounter         = null;
                 m_AudioTimeSyncController   = null;
                 m_PauseController           = null;
 
                 m_GameStateEvent.gameStateChanged = p_Scene.ToString();
-
-                m_GameStateEventQueued = true;
+                QueueGameStateEvent();
             }
         }
         /// <summary>
@@ -316,10 +427,12 @@ namespace BeatSaberPlus_SongOverlay.Network
                 yield return new WaitUntil(() => p_CoverTask.IsCompleted || p_CoverTask.Exception != null);
 
                 var l_BackupRenderTexture = RenderTexture.active;
+                RenderTexture l_NewRenderTexture = null;
+                Texture2D l_NewCover = null;
                 try
                 {
-                    var l_Texture           = p_CoverTask.Result.texture;
-                    var l_NewRenderTexture  = RenderTexture.GetTemporary(l_Texture.width, l_Texture.height, 0, RenderTextureFormat.Default, RenderTextureReadWrite.Linear);
+                    var l_Texture       = p_CoverTask.Result.texture;
+                    l_NewRenderTexture  = RenderTexture.GetTemporary(l_Texture.width, l_Texture.height, 0, RenderTextureFormat.Default, RenderTextureReadWrite.Linear);
 
                     Graphics.Blit(l_Texture, l_NewRenderTexture);
                     RenderTexture.active = l_NewRenderTexture;
@@ -327,7 +440,7 @@ namespace BeatSaberPlus_SongOverlay.Network
                     var l_Rect  = p_CoverTask.Result.rect;
                     var l_UV    = p_CoverTask.Result.uv[0];
 
-                    var l_NewCover = new Texture2D((int)l_Rect.width, (int)l_Rect.height);
+                    l_NewCover = new Texture2D((int)l_Rect.width, (int)l_Rect.height);
 
                     l_NewCover.ReadPixels(new Rect(
                         l_UV.x * l_Texture.width,
@@ -337,15 +450,20 @@ namespace BeatSaberPlus_SongOverlay.Network
                     ), 0, 0);
                     l_NewCover.Apply();
 
-                    RenderTexture.ReleaseTemporary(l_NewRenderTexture);
-
                     m_MapInfoEvent.mapInfoChanged.coverRaw = System.Convert.ToBase64String(ImageConversion.EncodeToPNG(l_NewCover));
                 }
                 catch
                 {
                     m_MapInfoEvent.mapInfoChanged.coverRaw = "";
                 }
-                RenderTexture.active = l_BackupRenderTexture;
+                finally
+                {
+                    RenderTexture.active = l_BackupRenderTexture;
+                    if (l_NewRenderTexture != null)
+                        RenderTexture.ReleaseTemporary(l_NewRenderTexture);
+                    if (l_NewCover != null)
+                        UnityEngine.Object.Destroy(l_NewCover);
+                }
             }
 
             yield return new WaitUntil(() => Resources.FindObjectsOfTypeAll<AudioTimeSyncController>().LastOrDefault());
@@ -363,12 +481,10 @@ namespace BeatSaberPlus_SongOverlay.Network
 
             m_MapInfoEvent.mapInfoChanged.time              = m_AudioTimeSyncController.songTime;
             m_MapInfoEvent.mapInfoChanged.timeMultiplier    = m_AudioTimeSyncController.timeScale;
-
-            m_MapInfoEventQueued = true;
+            QueueMapInfoEvent();
 
             m_GameStateEvent.gameStateChanged = CP_SDK_BS.Game.Logic.ActiveScene.ToString();
-
-            m_GameStateEventQueued = true;
+            QueueGameStateEvent();
 
             m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController.songTime;
             m_ScoreEvent.scoreEvent.score           = 0;
@@ -376,8 +492,7 @@ namespace BeatSaberPlus_SongOverlay.Network
             m_ScoreEvent.scoreEvent.combo           = 0;
             m_ScoreEvent.scoreEvent.missCount       = 0;
             m_ScoreEvent.scoreEvent.currentHealth   = m_GameEnergyCounter.energy;
-
-            m_ScoreEventQueued = true;
+            QueueScoreEvent();
 
             if (p_Type != CP_SDK_BS.Game.LevelType.Multiplayer)
                 m_PauseController = Resources.FindObjectsOfTypeAll<PauseController>().LastOrDefault();
@@ -399,15 +514,15 @@ namespace BeatSaberPlus_SongOverlay.Network
                 {
                     m_IsPaused = true;
 
-                    m_PauseEvent.pauseTime  = m_AudioTimeSyncController.songTime;
-                    m_PauseEventQueued      = true;
+                    m_PauseEvent.pauseTime = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
+                    QueuePauseEvent();
                 };
                 m_PauseController.didResumeEvent += () =>
                 {
                     m_IsPaused = false;
 
-                    m_ResumeEvent.resumeTime    = m_AudioTimeSyncController.songTime;
-                    m_ResumeEventQueued         = true;
+                    m_ResumeEvent.resumeTime = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
+                    QueueResumeEvent();
                 };
 
                 m_IsPaused = m_PauseController._paused == PauseController.PauseState.Paused;
@@ -417,13 +532,13 @@ namespace BeatSaberPlus_SongOverlay.Network
 
             if (m_IsPaused)
             {
-                m_PauseEvent.pauseTime  = m_AudioTimeSyncController.songTime;
-                m_PauseEventQueued      = true;
+                m_PauseEvent.pauseTime = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
+                QueuePauseEvent();
             }
             else
             {
-                m_ResumeEvent.resumeTime    = m_AudioTimeSyncController.songTime;
-                m_ResumeEventQueued         = true;
+                m_ResumeEvent.resumeTime = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
+                QueueResumeEvent();
             }
         }
         /// <summary>
@@ -439,7 +554,7 @@ namespace BeatSaberPlus_SongOverlay.Network
                 return;
 
             m_ScoreEvent.scoreEvent.missCount++;
-            m_ScoreEventQueued = true;
+            QueueScoreEvent();
         }
         /// <summary>
         /// Note was missed
@@ -452,7 +567,7 @@ namespace BeatSaberPlus_SongOverlay.Network
                 return;
 
             m_ScoreEvent.scoreEvent.missCount++;
-            m_ScoreEventQueued = true;
+            QueueScoreEvent();
         }
         /// <summary>
         /// Combo did change
@@ -460,9 +575,9 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// <param name="p_Combo">New combo</param>
         private static void ComboController_comboDidChangeEvent(int p_Combo)
         {
-            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController.songTime;
+            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
             m_ScoreEvent.scoreEvent.combo           = (uint)p_Combo;
-            m_ScoreEventQueued = true;
+            QueueScoreEvent();
         }
         /// <summary>
         /// On score change
@@ -471,10 +586,12 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// <param name="p_Score">Modified score</param>
         private static void ScoreController_scoreDidChangeEvent(int p_RawScore, int p_Score)
         {
-            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController.songTime;
+            var l_MaxPossible = m_ScoreController != null ? m_ScoreController.immediateMaxPossibleMultipliedScore : 0;
+
+            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
             m_ScoreEvent.scoreEvent.score           = (uint)p_RawScore;
-            m_ScoreEvent.scoreEvent.accuracy        = (float)p_Score / (float)m_ScoreController.immediateMaxPossibleMultipliedScore;
-            m_ScoreEventQueued = true;
+            m_ScoreEvent.scoreEvent.accuracy        = l_MaxPossible > 0 ? ((float)p_Score / (float)l_MaxPossible) : 1f;
+            QueueScoreEvent();
         }
         /// <summary>
         /// On game energy change
@@ -482,9 +599,9 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// <param name="p_Health">New health</param>
         private static void GameEnergyCounter_gameEnergyDidChangeEvent(float p_Health)
         {
-            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController.songTime;
+            m_ScoreEvent.scoreEvent.time            = m_AudioTimeSyncController != null ? m_AudioTimeSyncController.songTime : 0f;
             m_ScoreEvent.scoreEvent.currentHealth   = p_Health;
-            m_ScoreEventQueued = true;
+            QueueScoreEvent();
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -495,14 +612,28 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// </summary>
         private static void InitServer()
         {
+            try
+            {
+                var l_Port = (SOConfig.Instance.ServerPort >= 1024 && SOConfig.Instance.ServerPort <= 65535)
+                    ? SOConfig.Instance.ServerPort
+                    : DEFAULT_SERVER_PORT;
+
 #if DEBUG
-            Logger.Instance.Debug("Starting SongOverlay server");
+                Logger.Instance.Debug($"Starting SongOverlay server on port {l_Port}");
 #endif
 
-            m_HttpServer = new HttpServer(SERVER_PORT);
-            m_HttpServer.AddWebSocketService<OverlaySession>("/socket");
+                m_HttpServer = new HttpServer(l_Port);
+                m_HttpServer.AddWebSocketService<OverlaySession>("/socket");
 
-            m_HttpServer.Start();
+                m_HttpServer.Start();
+            }
+            catch (Exception l_Exception)
+            {
+                Logger.Instance.Error($"[SongOverlay] Failed to start overlay server (port may be in use): {l_Exception.Message}");
+                Logger.Instance.Error(l_Exception);
+                try { m_HttpServer?.Stop(); } catch { }
+                m_HttpServer = null;
+            }
         }
         /// <summary>
         /// Stop the Http server
@@ -513,7 +644,19 @@ namespace BeatSaberPlus_SongOverlay.Network
             Logger.Instance.Debug("Stopping SongOverlay server");
 #endif
 
-            m_HttpServer.Stop();
+            try
+            {
+                m_HttpServer?.Stop();
+            }
+            catch (Exception l_Exception)
+            {
+                Logger.Instance.Error("[SongOverlay] Error while stopping overlay server:");
+                Logger.Instance.Error(l_Exception);
+            }
+            finally
+            {
+                m_HttpServer = null;
+            }
         }
     }
 }

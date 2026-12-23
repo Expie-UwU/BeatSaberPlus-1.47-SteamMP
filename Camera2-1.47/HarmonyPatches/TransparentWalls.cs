@@ -6,21 +6,18 @@ namespace Camera2.HarmonyPatches {
 	[HarmonyPatch(typeof(StretchableObstacle), nameof(StretchableObstacle.SetAllProperties))]
 	static class TransparentWalls {
 		static void Postfix(Transform ____obstacleCore, ParametricBoxFakeGlowController ____obstacleFakeGlow, MaterialPropertyBlockController[] ____materialPropertyBlockControllers) {
-			if(____obstacleCore != null) {
-				// In Beat Saber 1.47.0 URP, distortion walls (_obstacleCore on Layer 17 ScreenDisplacement)
-				// MUST stay on Layer 17 so ScreenDisplacementEffectGrabPass + ScreenDisplacementEffectDrawPass
-				// render transparent refracting glass instead of solid opaque meshes in the Forward pass.
-				// Only move non-distortion (Low/Textured quality) walls onto the dedicated WallTextures layer.
-				if(____obstacleFakeGlow != null && ____obstacleFakeGlow.enabled == true) {
-					____obstacleFakeGlow.gameObject.layer = (int)VisibilityLayers.Walls;
+			if(____obstacleFakeGlow != null && ____obstacleFakeGlow.enabled)
+				____obstacleFakeGlow.gameObject.layer = (int)VisibilityLayers.Walls;
 
-					if(____materialPropertyBlockControllers != null && ____materialPropertyBlockControllers.Length > 1 && ____materialPropertyBlockControllers[1] != null)
-						____materialPropertyBlockControllers[1].gameObject.layer = (int)VisibilityLayers.WallTextures;
+			if(____materialPropertyBlockControllers != null && ____materialPropertyBlockControllers.Length > 1 && ____materialPropertyBlockControllers[1] != null && ____materialPropertyBlockControllers[1].gameObject.layer != (int)VisibilityLayers.ScreenDisplacement)
+				____materialPropertyBlockControllers[1].gameObject.layer = (int)VisibilityLayers.WallTextures;
 
-					if(____obstacleCore.gameObject.layer != (int)VisibilityLayers.ScreenDisplacement)
-						____obstacleCore.gameObject.layer = (int)VisibilityLayers.WallTextures;
-				}
-			}
+			// In Beat Saber 1.47.0 URP, distortion walls (_obstacleCore on Layer 17 ScreenDisplacement)
+			// MUST stay on Layer 17 so ScreenDisplacementEffectGrabPass + ScreenDisplacementEffectDrawPass
+			// render transparent refracting glass instead of solid opaque meshes in the Forward pass.
+			// Only move non-distortion (Low/Textured quality) walls onto the dedicated WallTextures layer.
+			if(____obstacleCore != null && ____obstacleCore.gameObject.layer != (int)VisibilityLayers.ScreenDisplacement)
+				____obstacleCore.gameObject.layer = (int)VisibilityLayers.WallTextures;
 		}
 
 		public static void MakeWallsOpaqueForMainCam() {
