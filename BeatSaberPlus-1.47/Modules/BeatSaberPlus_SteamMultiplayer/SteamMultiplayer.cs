@@ -185,6 +185,8 @@ namespace ChatPlexMod_SteamMultiplayer
 
         protected override void OnDisable()
         {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel());
+
             m_Harmony?.UnpatchSelf();
             m_Harmony = null;
 
@@ -355,6 +357,7 @@ namespace ChatPlexMod_SteamMultiplayer
             m_PlayersResultsView?.RefreshUI();
             m_HudView?.RefreshScores();
             RefreshUnderTrackRank();
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel());
         }
 
         private void OnLobbyScoreChanged()

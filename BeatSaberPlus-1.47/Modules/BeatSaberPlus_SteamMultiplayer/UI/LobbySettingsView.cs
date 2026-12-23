@@ -16,6 +16,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIToggle m_ShowSabersInMenuToggle;
         private XUIToggle m_EnableSoundCuesToggle;
         private XUIToggle m_AllowClientSongSelectToggle;
+        private XUIToggle m_ReplaceOnlineButtonToggle;
         private XUIToggle m_CompactHUDToggle;
 
         private XUISlider m_MaxPlayersSlider;
@@ -105,7 +106,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     XUIVLayout.Make(
                         MakeToggleRow("Sabers in Menu",   l_Cfg.ShowSabersInMenu,      ref m_ShowSabersInMenuToggle,      _ => OnSettingChanged()),
                         MakeToggleRow("Sound Cues",       l_Cfg.EnableSoundCues,       ref m_EnableSoundCuesToggle,       _ => OnSettingChanged()),
-                        MakeToggleRow("Client Song Pick", l_Cfg.AllowClientSongSelect, ref m_AllowClientSongSelectToggle, _ => OnSettingChanged())
+                        MakeToggleRow("Client Song Pick", l_Cfg.AllowClientSongSelect, ref m_AllowClientSongSelectToggle, _ => OnSettingChanged()),
+                        MakeToggleRow("Online -> SteamMP",l_Cfg.ReplaceOnlineButton,   ref m_ReplaceOnlineButtonToggle,   _ => OnSettingChanged())
                     )
                     .SetWidth(53f)
                     .SetPadding(1)
@@ -188,6 +190,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_ShowSabersInMenuToggle?.SetValue(l_Cfg.ShowSabersInMenu, false);
                     m_EnableSoundCuesToggle?.SetValue(l_Cfg.EnableSoundCues, false);
                     m_AllowClientSongSelectToggle?.SetValue(l_Cfg.AllowClientSongSelect, false);
+                    m_ReplaceOnlineButtonToggle?.SetValue(l_Cfg.ReplaceOnlineButton, false);
 
                     m_MaxPlayersSlider?.SetValue(Mathf.Clamp(l_Cfg.MaxPlayers, 2, 16), false);
                     m_HUDScaleSlider?.SetValue(Mathf.Clamp(l_Cfg.HUDScale, 0.5f, 1.5f), false);
@@ -213,6 +216,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (m_ShowSabersInMenuToggle?.Element != null)      l_Cfg.ShowSabersInMenu      = m_ShowSabersInMenuToggle.Element.GetValue();
             if (m_EnableSoundCuesToggle?.Element != null)       l_Cfg.EnableSoundCues       = m_EnableSoundCuesToggle.Element.GetValue();
             if (m_AllowClientSongSelectToggle?.Element != null) l_Cfg.AllowClientSongSelect = m_AllowClientSongSelectToggle.Element.GetValue();
+            if (m_ReplaceOnlineButtonToggle?.Element != null)   l_Cfg.ReplaceOnlineButton   = m_ReplaceOnlineButtonToggle.Element.GetValue();
 
             if (m_MaxPlayersSlider?.Element != null)            l_Cfg.MaxPlayers            = Mathf.Clamp(Mathf.RoundToInt(m_MaxPlayersSlider.Element.GetValue()), 2, 16);
             if (m_HUDScaleSlider?.Element != null)              l_Cfg.HUDScale              = Mathf.Clamp(m_HUDScaleSlider.Element.GetValue(), 0.5f, 1.5f);
@@ -220,6 +224,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             l_Cfg.Save();
             SteamMultiplayer.Instance?.ApplyHUDSettings();
+            Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel();
         }
 
         private void OnBackToModifiersClicked()

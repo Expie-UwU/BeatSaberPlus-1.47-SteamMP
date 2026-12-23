@@ -115,6 +115,7 @@ namespace ChatPlexSDK_BS
         {
             try
             {
+                UnregisterBSMLMenuButtons();
                 CP_SDK.ChatPlexSDK.StopModules();
                 CP_SDK.ChatPlexSDK.OnUnityExit();
                 CP_SDK.ChatPlexSDK.OnAssemblyExit();
@@ -138,6 +139,19 @@ namespace ChatPlexSDK_BS
         private MainMenuViewController                 m_MainMenuVC;
         private bool                                   m_IsScreenPresented;
         private float                                  m_LastModMenuBadgeRefresh;
+
+        private bool                                   m_BSMLRegistered;
+        private object                                 m_BSMLMenuButtonsInstance;
+        private MethodInfo                             m_BSMLUnregisterMethod;
+        private readonly List<object>                  m_BSMLButtons = new List<object>();
+        private object                                 m_BSMLSteamMPButton;
+        private object                                 m_BSMLCamera2Button;
+        private PropertyInfo                           m_BSMLBtnTextProp;
+        private PropertyInfo                           m_BSMLBtnInteractableProp;
+        private CP_SDK.IModuleBase                     m_BSMLCachedSteamMPMod;
+        private PropertyInfo                           m_BSMLBadgeProp;
+        private string                                 m_LastBSMLSteamMPLabel;
+        private float                                  m_LastBSMLRefreshTime;
 
         private sealed class MenuVisibilityTracker : MonoBehaviour
         {
@@ -269,6 +283,153 @@ namespace ChatPlexSDK_BS
             }
         }
 
+        private bool TryRegisterBSMLMenuButtons()
+        {
+            if (m_BSMLRegistered)
+                return true;
+
+            try
+            {
+                Type l_MenuButtonsType = null;
+                Type l_MenuButtonType = null;
+
+                foreach (var l_Asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (l_MenuButtonsType == null)
+                        l_MenuButtonsType = l_Asm.GetType("BeatSaberMarkupLanguage.MenuButtons.MenuButtons", false);
+                    if (l_MenuButtonType == null)
+                        l_MenuButtonType = l_Asm.GetType("BeatSaberMarkupLanguage.MenuButtons.MenuButton", false);
+                    if (l_MenuButtonsType != null && l_MenuButtonType != null)
+                        break;
+                }
+
+                if (l_MenuButtonsType == null || l_MenuButtonType == null)
+                    return false;
+
+                var l_InstanceProp = l_MenuButtonsType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+                var l_Instance = l_InstanceProp?.GetValue(null);
+                if (l_Instance == null)
+                    return false;
+
+                var l_RegisterMethod = l_MenuButtonsType.GetMethod("RegisterButton", new[] { l_MenuButtonType });
+                var l_UnregisterMethod = l_MenuButtonsType.GetMethod("UnregisterButton", new[] { l_MenuButtonType });
+                var l_Ctor = l_MenuButtonType.GetConstructor(new[] { typeof(string), typeof(string), typeof(Action), typeof(bool) });
+                if (l_RegisterMethod == null || l_Ctor == null)
+                    return false;
+
+                var l_Modules = CP_SDK.ChatPlexSDK.GetModules();
+                var l_SteamMP = l_Modules.FirstOrDefault(x => x.Name == "Steam Multiplayer");
+                var l_Camera2 = l_Modules.FirstOrDefault(x => x.Name == "Camera2");
+
+                var l_ModBtn = l_Ctor.Invoke(new object[] { "BeatSaberPlus", "Open BeatSaberPlus Mod Menu", new Action(OnModButtonPressed), true });
+                l_RegisterMethod.Invoke(l_Instance, new[] { l_ModBtn });
+                m_BSMLButtons.Add(l_ModBtn);
+
+                if (l_SteamMP != null)
+                {
+                    m_BSMLSteamMPButton = l_Ctor.Invoke(new object[] { "Steam Multiplayer", "Open Steam Co-op Multiplayer Lobby", new Action(OnSteamMultiplayerPressed), l_SteamMP.IsEnabled });
+                    l_RegisterMethod.Invoke(l_Instance, new[] { m_BSMLSteamMPButton });
+                    m_BSMLButtons.Add(m_BSMLSteamMPButton);
+                }
+
+                if (l_Camera2 != null)
+                {
+                    m_BSMLCamera2Button = l_Ctor.Invoke(new object[] { "Camera2", "Open Camera2 Settings", new Action(OnCamera2Pressed), l_Camera2.IsEnabled });
+                    l_RegisterMethod.Invoke(l_Instance, new[] { m_BSMLCamera2Button });
+                    m_BSMLButtons.Add(m_BSMLCamera2Button);
+                }
+
+                m_BSMLMenuButtonsInstance = l_Instance;
+                m_BSMLUnregisterMethod = l_UnregisterMethod;
+                m_BSMLBtnTextProp = l_MenuButtonType.GetProperty("Text", BindingFlags.Public | BindingFlags.Instance);
+                m_BSMLBtnInteractableProp = l_MenuButtonType.GetProperty("Interactable", BindingFlags.Public | BindingFlags.Instance);
+                m_BSMLRegistered = true;
+
+                if (m_ModMenuRoot != null && m_ModMenuRoot.gameObject.activeSelf)
+                    m_ModMenuRoot.gameObject.SetActive(false);
+
+                RefreshBSMLMenuButtons();
+                CP_SDK.ChatPlexSDK.Logger.Info("[ChatPlexSDK_BS] Registered BeatSaberPlus buttons in native BSML MODS tab.");
+                return true;
+            }
+            catch (Exception l_Ex)
+            {
+                CP_SDK.ChatPlexSDK.Logger.Warning($"[ChatPlexSDK_BS][TryRegisterBSMLMenuButtons] {l_Ex.Message}");
+                return false;
+            }
+        }
+
+        private void UnregisterBSMLMenuButtons()
+        {
+            if (!m_BSMLRegistered || m_BSMLMenuButtonsInstance == null || m_BSMLUnregisterMethod == null)
+                return;
+
+            try
+            {
+                foreach (var l_Btn in m_BSMLButtons)
+                {
+                    if (l_Btn != null)
+                        m_BSMLUnregisterMethod.Invoke(m_BSMLMenuButtonsInstance, new[] { l_Btn });
+                }
+            }
+            catch
+            {
+            }
+
+            m_BSMLButtons.Clear();
+            m_BSMLSteamMPButton = null;
+            m_BSMLCamera2Button = null;
+            m_BSMLRegistered = false;
+        }
+
+        private void RefreshBSMLMenuButtons()
+        {
+            if (!m_BSMLRegistered)
+                return;
+
+            try
+            {
+                var l_Modules = CP_SDK.ChatPlexSDK.GetModules();
+                var l_SteamMP = l_Modules.FirstOrDefault(x => x.Name == "Steam Multiplayer");
+                var l_Camera2 = l_Modules.FirstOrDefault(x => x.Name == "Camera2");
+
+                if (m_BSMLSteamMPButton != null && l_SteamMP != null)
+                {
+                    bool l_Enabled = l_SteamMP.IsEnabled;
+                    m_BSMLBtnInteractableProp?.SetValue(m_BSMLSteamMPButton, l_Enabled);
+
+                    string l_Label = "Steam Multiplayer";
+                    if (l_Enabled)
+                    {
+                        if (!ReferenceEquals(m_BSMLCachedSteamMPMod, l_SteamMP))
+                        {
+                            m_BSMLCachedSteamMPMod = l_SteamMP;
+                            m_BSMLBadgeProp = l_SteamMP.GetType().GetProperty(
+                                "MenuBadgeText",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                            );
+                        }
+
+                        var l_Dynamic = m_BSMLBadgeProp?.GetValue(l_SteamMP) as string;
+                        if (!string.IsNullOrEmpty(l_Dynamic))
+                            l_Label = l_Dynamic;
+                    }
+
+                    if (!string.Equals(m_LastBSMLSteamMPLabel, l_Label, StringComparison.Ordinal))
+                    {
+                        m_LastBSMLSteamMPLabel = l_Label;
+                        m_BSMLBtnTextProp?.SetValue(m_BSMLSteamMPButton, l_Label);
+                    }
+                }
+
+                if (m_BSMLCamera2Button != null && l_Camera2 != null)
+                    m_BSMLBtnInteractableProp?.SetValue(m_BSMLCamera2Button, l_Camera2.IsEnabled);
+            }
+            catch
+            {
+            }
+        }
+
         /// <summary>
         /// On menu scene loaded
         /// </summary>
@@ -276,6 +437,20 @@ namespace ChatPlexSDK_BS
         {
             m_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
             RefreshVRGraphicRaycasters();
+
+            if (m_MenuTrackerObj == null)
+            {
+                m_MenuTrackerObj = new GameObject("BeatSaberPlus_MenuTracker");
+                GameObject.DontDestroyOnLoad(m_MenuTrackerObj);
+                var l_Tracker = m_MenuTrackerObj.AddComponent<MenuVisibilityTracker>();
+                l_Tracker.OnTick = RefreshLeftModMenuVisibility;
+            }
+
+            if (TryRegisterBSMLMenuButtons())
+            {
+                RefreshLeftModMenuVisibility();
+                return;
+            }
 
             if (m_ModMenuPanel != null)
             {
@@ -298,11 +473,6 @@ namespace ChatPlexSDK_BS
                 m_ModMenuView.Configure(OnModButtonPressed, OnSteamMultiplayerPressed, OnCamera2Pressed);
                 m_ModMenuPanel.SetViewController(m_ModMenuView);
 
-                m_MenuTrackerObj = new GameObject("BeatSaberPlus_MenuTracker");
-                GameObject.DontDestroyOnLoad(m_MenuTrackerObj);
-                var l_Tracker = m_MenuTrackerObj.AddComponent<MenuVisibilityTracker>();
-                l_Tracker.OnTick = RefreshLeftModMenuVisibility;
-
                 RefreshLeftModMenuVisibility();
             }
             catch (Exception l_Ex)
@@ -314,14 +484,39 @@ namespace ChatPlexSDK_BS
 
         private void RefreshLeftModMenuVisibility()
         {
+            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            {
+                if (m_ModMenuRoot != null && m_ModMenuRoot.gameObject.activeSelf)
+                    m_ModMenuRoot.gameObject.SetActive(false);
+                return;
+            }
+
+            if (!m_BSMLRegistered && Time.realtimeSinceStartup - m_LastBSMLRefreshTime >= 0.5f)
+            {
+                m_LastBSMLRefreshTime = Time.realtimeSinceStartup;
+                TryRegisterBSMLMenuButtons();
+            }
+
+            if (m_BSMLRegistered)
+            {
+                if (m_ModMenuRoot != null && m_ModMenuRoot.gameObject.activeSelf)
+                    m_ModMenuRoot.gameObject.SetActive(false);
+
+                if (Time.realtimeSinceStartup - m_LastBSMLRefreshTime >= 0.5f)
+                {
+                    m_LastBSMLRefreshTime = Time.realtimeSinceStartup;
+                    RefreshBSMLMenuButtons();
+                }
+                return;
+            }
+
             if (m_ModMenuRoot == null)
                 return;
 
             if (m_MainMenuVC == null)
                 m_MainMenuVC = Resources.FindObjectsOfTypeAll<MainMenuViewController>().FirstOrDefault();
 
-            bool l_Visible = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
-                && !m_IsScreenPresented
+            bool l_Visible = !m_IsScreenPresented
                 && m_MainMenuVC != null
                 && m_MainMenuVC.isActiveAndEnabled;
 
