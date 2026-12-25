@@ -4,7 +4,7 @@
         <ProjectGuid>{193F6510-339A-472A-B5E2-9739A3567384}</ProjectGuid>
         <OutputType>Library</OutputType>
         <RootNamespace>BeatSaberPlus_SongOverlay</RootNamespace>
-        <AssemblyName>BeatSaberPlus_SongOverlay</AssemblyName>
+        <AssemblyName>SteamMP_SongOverlay</AssemblyName>
         <Copyright>Copyright © HardCPP 2026</Copyright>
         <TargetCulture>en</TargetCulture>
         <TargetFramework>net472</TargetFramework>

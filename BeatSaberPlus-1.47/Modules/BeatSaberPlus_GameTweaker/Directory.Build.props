@@ -4,8 +4,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_GameTweaker</PluginId>
-        <PluginName>BeatSaberPlus_GameTweaker</PluginName>
+        <PluginId>SteamMP_GameTweaker</PluginId>
+        <PluginName>SteamMP_GameTweaker</PluginName>
+        <PluginHint>BeatSaberPlus_GameTweaker.Plugin</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -23,6 +24,7 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <ConflictsWith Include="BeatSaberPlus_GameTweaker" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

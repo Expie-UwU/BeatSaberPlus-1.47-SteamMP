@@ -4,8 +4,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_NoteTweaker</PluginId>
-        <PluginName>BeatSaberPlus_NoteTweaker</PluginName>
+        <PluginId>SteamMP_NoteTweaker</PluginId>
+        <PluginName>SteamMP_NoteTweaker</PluginName>
+        <PluginHint>BeatSaberPlus_NoteTweaker.Plugin</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -23,6 +24,7 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <ConflictsWith Include="BeatSaberPlus_NoteTweaker" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

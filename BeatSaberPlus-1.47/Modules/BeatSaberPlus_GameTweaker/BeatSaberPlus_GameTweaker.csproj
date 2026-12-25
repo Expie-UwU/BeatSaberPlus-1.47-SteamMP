@@ -6,7 +6,7 @@
         <ProjectGuid>{C1F6F190-4A2D-4C28-917B-9D2704E098F9}</ProjectGuid>
         <OutputType>Library</OutputType>
         <RootNamespace>BeatSaberPlus_GameTweaker</RootNamespace>
-        <AssemblyName>BeatSaberPlus_GameTweaker</AssemblyName>
+        <AssemblyName>SteamMP_GameTweaker</AssemblyName>
         <Copyright>Copyright © HardCPP 2026</Copyright>
         <TargetCulture>en</TargetCulture>
         <TargetFramework>net472</TargetFramework>

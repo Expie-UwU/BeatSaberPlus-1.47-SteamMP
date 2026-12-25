@@ -6,7 +6,7 @@
         <ProjectGuid>{DDBC9483-C077-4485-A720-D7DA3A76CA34}</ProjectGuid>
         <OutputType>Library</OutputType>
         <RootNamespace>BeatSaberPlus_NoteTweaker</RootNamespace>
-        <AssemblyName>BeatSaberPlus_NoteTweaker</AssemblyName>
+        <AssemblyName>SteamMP_NoteTweaker</AssemblyName>
         <Copyright>Copyright © HardCPP 2026</Copyright>
         <TargetCulture>en</TargetCulture>
         <TargetFramework>net472</TargetFramework>

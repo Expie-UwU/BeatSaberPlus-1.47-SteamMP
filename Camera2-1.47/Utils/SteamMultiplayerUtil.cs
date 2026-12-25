@@ -28,7 +28,8 @@ namespace Camera2.Utils {
 
 				EnsureAssemblyLoadHook();
 
-				var pluginAsm = IPA.Loader.PluginManager.GetPluginFromId("BeatSaberPlus_SteamMultiplayer")?.Assembly;
+				var pluginAsm = (IPA.Loader.PluginManager.GetPluginFromId("SteamMP_Multiplayer")
+					?? IPA.Loader.PluginManager.GetPluginFromId("BeatSaberPlus_SteamMultiplayer"))?.Assembly;
 				if(pluginAsm != null && TryBindAssemblyLocked(pluginAsm))
 					return IsAvailable;
 

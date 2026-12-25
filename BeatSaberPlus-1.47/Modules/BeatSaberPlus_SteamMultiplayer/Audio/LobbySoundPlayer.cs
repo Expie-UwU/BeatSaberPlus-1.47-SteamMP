@@ -279,7 +279,7 @@ namespace ChatPlexMod_SteamMultiplayer.Audio
             if (s_AudioSource != null && s_AudioSource)
                 return;
 
-            s_AudioHost = new GameObject("BeatSaberPlus_SteamMP_Audio");
+            s_AudioHost = new GameObject("SteamMP_Audio");
             UnityEngine.Object.DontDestroyOnLoad(s_AudioHost);
 
             s_AudioSource = s_AudioHost.AddComponent<AudioSource>();

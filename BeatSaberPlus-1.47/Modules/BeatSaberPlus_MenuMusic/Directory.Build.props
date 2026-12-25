@@ -4,8 +4,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_MenuMusic</PluginId>
-        <PluginName>BeatSaberPlus_MenuMusic</PluginName>
+        <PluginId>SteamMP_MenuMusic</PluginId>
+        <PluginName>SteamMP_MenuMusic</PluginName>
+        <PluginHint>BeatSaberPlus_MenuMusic.BSIPA</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -23,6 +24,7 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <ConflictsWith Include="BeatSaberPlus_MenuMusic" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

@@ -4,8 +4,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_SongChartVisualizer</PluginId>
-        <PluginName>BeatSaberPlus_SongChartVisualizer</PluginName>
+        <PluginId>SteamMP_SongChartVisualizer</PluginId>
+        <PluginName>SteamMP_SongChartVisualizer</PluginName>
+        <PluginHint>BeatSaberPlus_SongChartVisualizer.Plugin</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -23,6 +24,7 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <ConflictsWith Include="BeatSaberPlus_SongChartVisualizer" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

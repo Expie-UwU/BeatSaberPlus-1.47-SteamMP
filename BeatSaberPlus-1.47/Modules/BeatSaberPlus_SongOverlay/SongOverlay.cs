@@ -73,7 +73,7 @@ namespace BeatSaberPlus_SongOverlay
 
             var l_OverlaysMods = new List<string>()
             {
-                "BeatSaberPlus_SongOverlay"
+                "SteamMP_SongOverlay"
             };
 
             if (IPA.Loader.PluginManager.GetPluginFromId("BeatSaberHTTPStatus") != null)

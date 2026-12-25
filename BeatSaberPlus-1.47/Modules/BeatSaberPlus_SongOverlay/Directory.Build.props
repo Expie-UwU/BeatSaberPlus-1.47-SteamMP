@@ -4,8 +4,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_SongOverlay</PluginId>
-        <PluginName>BeatSaberPlus_SongOverlay</PluginName>
+        <PluginId>SteamMP_SongOverlay</PluginId>
+        <PluginName>SteamMP_SongOverlay</PluginName>
+        <PluginHint>BeatSaberPlus_SongOverlay.Plugin</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -23,6 +24,7 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <ConflictsWith Include="BeatSaberPlus_SongOverlay" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

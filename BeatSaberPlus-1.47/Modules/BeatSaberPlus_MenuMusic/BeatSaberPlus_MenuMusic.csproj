@@ -6,7 +6,7 @@
         <ProjectGuid>{BFE64437-FBB4-4002-863B-42DAFB451F86}</ProjectGuid>
         <OutputType>Library</OutputType>
         <RootNamespace>BeatSaberPlus_MenuMusic</RootNamespace>
-        <AssemblyName>BeatSaberPlus_MenuMusic</AssemblyName>
+        <AssemblyName>SteamMP_MenuMusic</AssemblyName>
         <Copyright>Copyright © HardCPP 2026</Copyright>
         <TargetCulture>en</TargetCulture>
         <TargetFramework>net472</TargetFramework>

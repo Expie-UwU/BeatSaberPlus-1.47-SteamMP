@@ -6,7 +6,7 @@
         <ProjectGuid>{7A6C4B3E-9C1D-4C6B-8A1F-4B9E2B610D71}</ProjectGuid>
         <OutputType>Library</OutputType>
         <RootNamespace>BeatSaberPlus_SteamMultiplayer</RootNamespace>
-        <AssemblyName>BeatSaberPlus_SteamMultiplayer</AssemblyName>
+        <AssemblyName>SteamMP_Multiplayer</AssemblyName>
         <Copyright>Copyright © 2026</Copyright>
         <TargetCulture>en</TargetCulture>
         <TargetFramework>net472</TargetFramework>

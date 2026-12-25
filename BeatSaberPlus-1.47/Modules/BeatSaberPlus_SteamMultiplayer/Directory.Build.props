@@ -3,8 +3,9 @@
 
     <!-- Plugin Metadata -->
     <PropertyGroup>
-        <PluginId>BeatSaberPlus_SteamMultiplayer</PluginId>
-        <PluginName>BeatSaberPlus_SteamMultiplayer</PluginName>
+        <PluginId>SteamMP_Multiplayer</PluginId>
+        <PluginName>SteamMP_Multiplayer</PluginName>
+        <PluginHint>BeatSaberPlus_SteamMultiplayer.Plugin</PluginHint>
         <Authors>Expie-UwU, neon, hydrogen</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
@@ -25,6 +26,7 @@
         <LoadAfter Include="SongCore" />
         <LoadAfter Include="BeatSaberMarkupLanguage" />
         <LoadAfter Include="SiraLocalizer" />
+        <ConflictsWith Include="BeatSaberPlus_SteamMultiplayer" Version="*" />
     </ItemGroup>
 
     <PropertyGroup>

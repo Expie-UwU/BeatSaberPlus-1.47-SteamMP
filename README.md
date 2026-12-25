@@ -24,6 +24,7 @@ BSIPA is **no longer bundled** in this repository or releases — use official *
 1. In **BSManager**, select **Beat Saber 1.47.0**, open the **Mods** tab, and install official **BSIPA (4.3.8+)** (and optionally `SongCore`, `BSML`, `SiraUtil`).
 2. Download **`BeatSaberPlus-1.47-SteamMP.zip`** (mods-only `Plugins/` archive) from the [Releases](../../releases) page.
 3. Import it as a local mod in **BSManager**: drag & drop **`BeatSaberPlus-1.47-SteamMP.zip`** onto the **Mods** tab (or click `⁝` → **Import mods**), **or** extract its `Plugins/` folder into your Beat Saber directory.
+   > **Upgrading from an older release?** If updating manually, remove old `Plugins/BeatSaberPlus_*.dll` (and `.pdb`) files so they don't conflict with the renamed `SteamMP_*.dll` modules (`SteamMP_Multiplayer`, `SteamMP_GameTweaker`, `SteamMP_NoteTweaker`, `SteamMP_MenuMusic`, `SteamMP_SongChartVisualizer`, `SteamMP_SongOverlay`). `ChatPlexSDK_BS.dll`, `Camera2.dll`, and your `UserData/BeatSaberPlus/` settings remain unchanged.
 4. Launch the game via Steam / BSManager.
 
 ## Credits
