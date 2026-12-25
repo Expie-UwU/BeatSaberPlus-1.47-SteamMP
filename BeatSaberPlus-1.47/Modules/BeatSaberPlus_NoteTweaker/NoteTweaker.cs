@@ -120,7 +120,7 @@ namespace BeatSaberPlus_NoteTweaker
             else
                 m_BackupProfileIndex = null;
 
-            NTConfig.Instance.ActiveProfile = Mathf.Clamp(p_Index, 0, NTConfig.Instance.Profiles.Count);
+            NTConfig.Instance.ActiveProfile = Mathf.Clamp(p_Index, 0, Mathf.Max(0, NTConfig.Instance.Profiles.Count - 1));
 
             Patches.PBombNoteController.SetFromConfig(true);
             Patches.PBurstSliderGameNoteController.SetFromConfig(true);
@@ -145,7 +145,7 @@ namespace BeatSaberPlus_NoteTweaker
             if (p_Scene == CP_SDK_BS.Game.Logic.ESceneType.Menu)
                 Patches.PColorNoteVisuals.ClearCache();
             else if (p_Scene == CP_SDK_BS.Game.Logic.ESceneType.Playing && m_BackupProfileIndex.HasValue)
-                NTConfig.Instance.ActiveProfile = Mathf.Clamp(m_BackupProfileIndex.Value, 0, NTConfig.Instance.Profiles.Count);
+                NTConfig.Instance.ActiveProfile = Mathf.Clamp(m_BackupProfileIndex.Value, 0, Mathf.Max(0, NTConfig.Instance.Profiles.Count - 1));
 
             Patches.PBombNoteController.SetFromConfig(true);
             Patches.PBombNoteController.SetTemp(false, 1f);

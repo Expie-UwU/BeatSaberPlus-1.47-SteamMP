@@ -187,7 +187,6 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private string[] m_HostDeclaredRequirements = Array.Empty<string>();
         private CSteamID m_LastKnownOwner = CSteamID.Nil;
         private int m_MaxLobbyPlayers = 8;
-        private BasicUIAudioManager m_UIAudioManager;
         private float m_LastStartRequestSentTime;
         private float m_LastStartRequestReceivedTime;
         private bool m_WasHost;
@@ -1915,26 +1914,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             OnStateChanged?.Invoke();
         }
 
-        public void PlaySoundCue(ESoundCue p_Cue)
+        public void PlaySoundCue(ESoundCue p_Cue, int p_CountdownSecond = 0)
         {
             if (!SMConfig.Instance.EnableSoundCues)
                 return;
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
-            {
-                try
-                {
-                    if (m_UIAudioManager == null || !m_UIAudioManager)
-                        m_UIAudioManager = UnityEngine.Resources.FindObjectsOfTypeAll<BasicUIAudioManager>().FirstOrDefault();
-
-                    m_UIAudioManager?.HandleButtonClickEvent();
-                }
-                catch { }
-            });
+            Audio.LobbySoundPlayer.Play(p_Cue, p_CountdownSecond);
         }
 
-        private void PlayCountdownTickSound()
-            => PlaySoundCue(ESoundCue.CountdownTick);
+        private void PlayCountdownTickSound(int p_SecondsLeft)
+            => PlaySoundCue(ESoundCue.CountdownTick, p_SecondsLeft);
 
         public void StartMatchCountdown(int p_Seconds = 3)
         {
@@ -1972,7 +1961,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 Active = true,
                 SecondsLeft = p_Seconds
             }, true);
-            PlayCountdownTickSound();
+            PlayCountdownTickSound(p_Seconds);
 
             try
             {
@@ -2004,6 +1993,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     Reason = p_Reason
                 }, true);
             }
+
+            PlaySoundCue(ESoundCue.CountdownCancel);
 
             try
             {
@@ -2101,6 +2092,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 }
                 catch { }
 
+                PlaySoundCue(ESoundCue.CountdownGo);
                 StartMatch();
                 return;
             }
@@ -2116,7 +2108,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     Active = true,
                     SecondsLeft = l_Remaining
                 }, true);
-                PlayCountdownTickSound();
+                PlayCountdownTickSound(l_Remaining);
 
                 try
                 {
@@ -2848,6 +2840,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                             ResetLiveScores();
                             StatusMessage = $"Starting {l_Pkt.SongName}...";
+                            PlaySoundCue(ESoundCue.CountdownGo);
                             OnStateChanged?.Invoke();
                             OnStartSongReceived?.Invoke(l_Pkt);
                             break;
@@ -2921,13 +2914,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                 var l_Pkt = JsonConvert.DeserializeObject<CountdownPacket>(p_Envelope.Payload);
                                 if (l_Pkt != null)
                                 {
+                                    bool l_WasCounting = IsCountingDown;
                                     IsCountingDown = l_Pkt.Active && l_Pkt.SecondsLeft > 0;
                                     CountdownSecondsLeft = l_Pkt.Active ? l_Pkt.SecondsLeft : 0;
                                     StatusMessage = l_Pkt.Active
                                         ? $"Host starting in {l_Pkt.SecondsLeft}..."
                                         : (string.IsNullOrEmpty(l_Pkt.Reason) ? "Start cancelled" : l_Pkt.Reason);
                                     if (l_Pkt.Active && l_Pkt.SecondsLeft > 0)
-                                        PlayCountdownTickSound();
+                                        PlayCountdownTickSound(l_Pkt.SecondsLeft);
+                                    else if (!l_Pkt.Active && l_WasCounting)
+                                        PlaySoundCue(ESoundCue.CountdownCancel);
                                     OnStateChanged?.Invoke();
                                 }
                             }

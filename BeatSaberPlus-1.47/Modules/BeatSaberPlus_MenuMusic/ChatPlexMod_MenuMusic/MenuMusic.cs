@@ -98,6 +98,11 @@ namespace ChatPlexMod_MenuMusic
                 CP_SDK.Unity.MTCoroutineStarter.Stop(m_WaitAndPlayNextSongCoroutine);
                 m_WaitAndPlayNextSongCoroutine = null;
             }
+            if (m_WaitUntillReadyCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_WaitUntillReadyCoroutine);
+                m_WaitUntillReadyCoroutine = null;
+            }
 
             /// Destroy floating window
             DestroyFloatingPlayer();
@@ -558,11 +563,11 @@ namespace ChatPlexMod_MenuMusic
                         if (CP_SDK.ChatPlexSDK.GetModules().Any(x => x.Name == "Audio Tweaker"))
                             l_Volume = 1.0f;
 
-                        m_PreviewPlayer._volumeScale        = l_Volume;
-
                         float l_StartTime = (MMConfig.Instance.StartSongFromBeginning || m_CurrentMusicAudioClip.length < 60) ? 0f : Mathf.Max(UnityEngine.Random.Range(m_CurrentMusicAudioClip.length * 0.2f, m_CurrentMusicAudioClip.length * 0.8f), 0.0f);
 
-                        m_PreviewPlayer.CrossfadeTo(m_CurrentMusicAudioClip, l_Volume, l_StartTime, -1f, () => { });
+                        /// SongPreviewPlayer.CrossfadeTo takes musicVolume in dB and resets _volumeScale = 1.0f internally
+                        m_PreviewPlayer.CrossfadeTo(m_CurrentMusicAudioClip, 0f, l_StartTime, -1f, () => { });
+                        m_PreviewPlayer._volumeScale = l_Volume;
 
                         m_BackupTimeClip    = m_CurrentMusicAudioClip;
                         m_BackupTime        = l_StartTime;
@@ -658,7 +663,7 @@ namespace ChatPlexMod_MenuMusic
                             if (Mathf.Abs(p_EndTime - l_Channel.time) < (MMConfig.Instance.LoopCurrentMusic ? l_Interval : 3f))
                             {
                                 m_WaitAndPlayNextSongCoroutine = null;
-                                if (MMConfig.Instance.LoopCurrentMusic && l_Channel.clip.length >= 10f)
+                                if (MMConfig.Instance.LoopCurrentMusic && l_Channel.clip != null && l_Channel.clip.length >= 10f)
                                 {
                                     l_Channel.time = 0f;
                                     m_BackupTime   = 0f;

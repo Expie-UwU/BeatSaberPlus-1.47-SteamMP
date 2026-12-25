@@ -19,6 +19,7 @@ namespace ChatPlexMod_SongChartVisualizer.UI
         private RectTransform                   m_GraphCanvas       = null;
         private Image                           m_Point             = null;
         private RectTransform                   m_PointRTransform   = null;
+        private Sprite                          m_WhiteSprite       = null;
         private CP_SDK.Pool.ObjectPool<Image>   m_LinePool          = null;
         private List<TMPro.TextMeshProUGUI>     m_VLegendTexts      = new List<TMPro.TextMeshProUGUI>();
         private List<Image>                     m_VLegendLines      = new List<Image>();
@@ -58,6 +59,9 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             m_GraphCanvas.localPosition     = new Vector3(  2.0f,   0.0f, 0.0f);
             m_GraphCanvas.localScale        = new Vector3(  0.1f,   0.1f, 0.1f);
 
+            m_WhiteSprite = CP_SDK.Unity.SpriteU.CreateFromTexture(Texture2D.whiteTexture);
+            var l_UIMaterial = CP_SDK.UI.UISystem.Override_GetUIMaterial();
+
             var l_Font          = CP_SDK.UI.UISystem.Override_GetUIFont();
             var l_LabelCount    = 10;
             for (var l_I = 0; l_I < l_LabelCount; ++l_I)
@@ -79,6 +83,8 @@ namespace ChatPlexMod_SongChartVisualizer.UI
                     l_RectTransform.anchorMax = Vector2.zero;
 
                     var l_Image = l_Line.GetComponent<Image>();
+                    l_Image.sprite          = m_WhiteSprite;
+                    l_Image.material        = l_UIMaterial;
                     l_Image.raycastTarget   = false;
                     l_Image.maskable        = false;
                     l_Image.color           = SCVConfig.Instance.LineColor;
@@ -106,9 +112,11 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             m_Point = new GameObject("Point").AddComponent<Image>();
             m_Point.gameObject.layer = CP_SDK.UI.UISystem.UILayer;
             m_Point.transform.SetParent(m_GraphCanvas, false);
+            m_Point.sprite          = m_WhiteSprite;
+            m_Point.material        = l_UIMaterial;
             m_Point.raycastTarget   = false;
             m_Point.maskable        = false;
-            m_Point.useSpriteMesh   = true;
+            m_Point.useSpriteMesh   = false;
             m_Point.color           = SCVConfig.Instance.CursorColor;
 
             m_PointRTransform = m_Point.rectTransform;
@@ -116,6 +124,18 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             m_PointRTransform.anchorMin         = new Vector2( 0.0f,  0.0f);
             m_PointRTransform.anchorMax         = new Vector2( 0.0f,  0.0f);
             m_PointRTransform.anchoredPosition  = new Vector2( 0.0f,  0.0f);
+        }
+
+        /// <summary>
+        /// On view destruction
+        /// </summary>
+        protected override sealed void OnViewDestruction()
+        {
+            if (m_WhiteSprite != null)
+            {
+                UnityEngine.Object.Destroy(m_WhiteSprite);
+                m_WhiteSprite = null;
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -286,8 +306,9 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             l_RectTransform.localPosition       = new Vector3(-585.0f, l_RectTransform.localPosition.y, l_RectTransform.localPosition.z);
 
             var l_Text = l_LegendLabel.GetComponent<TMPro.TextMeshProUGUI>();
-            l_Text.font             = p_Font;
-            l_Text.alignment        = TMPro.TextAlignmentOptions.MidlineRight;
+            l_Text.font               = p_Font;
+            l_Text.fontSharedMaterial = CP_SDK.UI.UISystem.Override_GetUIFontSharedMaterial() ?? l_Text.fontSharedMaterial;
+            l_Text.alignment          = TMPro.TextAlignmentOptions.MidlineRight;
             l_Text.color            = SCVConfig.Instance.LegendColor;
             l_Text.fontSize         = 25;
             l_Text.text             = "0";
@@ -317,7 +338,8 @@ namespace ChatPlexMod_SongChartVisualizer.UI
             l_RectTransform.anchoredPosition    = new Vector2(-4.0f, p_PositionY * m_GraphCanvas.sizeDelta.y);
 
             var l_Image = l_LegendLine.GetComponent<Image>();
-            l_Image.sprite          = CP_SDK.Unity.SpriteU.CreateFromTexture(Texture2D.whiteTexture);
+            l_Image.sprite          = m_WhiteSprite;
+            l_Image.material        = CP_SDK.UI.UISystem.Override_GetUIMaterial();
             l_Image.type            = Image.Type.Simple;
             l_Image.color           = SCVConfig.Instance.DashLineColor;
             l_Image.raycastTarget   = false;

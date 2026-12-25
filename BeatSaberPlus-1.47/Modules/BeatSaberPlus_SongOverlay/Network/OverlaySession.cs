@@ -33,7 +33,12 @@ namespace BeatSaberPlus_SongOverlay.Network
         /// <param name="p_Data">Data to send</param>
         internal void SendData(string p_Data)
         {
-            Send(p_Data);
+            try
+            {
+                if (ConnectionState == WebSocketState.Open)
+                    Send(p_Data);
+            }
+            catch { }
         }
     }
 }

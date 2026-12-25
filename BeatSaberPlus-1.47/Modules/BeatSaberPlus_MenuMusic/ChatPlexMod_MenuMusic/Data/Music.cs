@@ -199,10 +199,19 @@ namespace ChatPlexMod_MenuMusic.Data
                 yield break;
             }
 
+            float l_Elapsed = 0f;
             while (!l_Task.IsCompleted)
             {
                 if (p_Token.IsCancelled(l_StartSerial) || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
                     yield break;
+
+                l_Elapsed += Time.unscaledDeltaTime;
+                if (l_Elapsed >= 6.0f)
+                {
+                    Logger.Instance.Warning($"[ChatPlexMod_MenuMusic.Data][Music] Preview audio timeout for '{m_SongName}', skipping.");
+                    p_OnError?.Invoke();
+                    yield break;
+                }
 
                 yield return null;
             }
@@ -238,47 +247,48 @@ namespace ChatPlexMod_MenuMusic.Data
 
             yield return new WaitForEndOfFrame();
 
-            UnityWebRequest l_Loader = UnityWebRequestMultimedia.GetAudioClip(l_FinalURL, AudioType.OGGVORBIS);
-            yield return l_Loader.SendWebRequest();
-
-            /// Skip if it's not the menu
-            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
-                yield break;
-
-            if (p_Token.IsCancelled(l_StartSerial))
-                yield break;
-
-            if (l_Loader.isNetworkError
-                || l_Loader.isHttpError
-                || !string.IsNullOrEmpty(l_Loader.error))
-            {
-                Logger.Instance.Error($"[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] Can't load audio! {(!string.IsNullOrEmpty(l_Loader.error) ? l_Loader.error : string.Empty)}");
-                p_OnError?.Invoke();
-                yield break;
-            }
-
             var l_AudioClip = null as AudioClip;
-            try
+            using (UnityWebRequest l_Loader = UnityWebRequestMultimedia.GetAudioClip(l_FinalURL, AudioType.OGGVORBIS))
             {
-                ((DownloadHandlerAudioClip)l_Loader.downloadHandler).streamAudio = true;
+                yield return l_Loader.SendWebRequest();
 
-                l_AudioClip = DownloadHandlerAudioClip.GetContent(l_Loader);
-                if (l_AudioClip != null)
-                    l_AudioClip.name = m_SongName;
-                else
+                /// Skip if it's not the menu
+                if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                    yield break;
+
+                if (p_Token.IsCancelled(l_StartSerial))
+                    yield break;
+
+                if (l_Loader.result != UnityWebRequest.Result.Success
+                    || !string.IsNullOrEmpty(l_Loader.error))
                 {
-                    Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] No audio found");
+                    Logger.Instance.Error($"[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] Can't load audio! {(!string.IsNullOrEmpty(l_Loader.error) ? l_Loader.error : string.Empty)}");
                     p_OnError?.Invoke();
                     yield break;
                 }
-            }
-            catch (Exception p_Exception)
-            {
-                Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] Can't load audio! Exception:");
-                Logger.Instance.Error(p_Exception);
 
-                p_OnError?.Invoke();
-                yield break;
+                try
+                {
+                    ((DownloadHandlerAudioClip)l_Loader.downloadHandler).streamAudio = true;
+
+                    l_AudioClip = DownloadHandlerAudioClip.GetContent(l_Loader);
+                    if (l_AudioClip != null)
+                        l_AudioClip.name = m_SongName;
+                    else
+                    {
+                        Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] No audio found");
+                        p_OnError?.Invoke();
+                        yield break;
+                    }
+                }
+                catch (Exception p_Exception)
+                {
+                    Logger.Instance.Error("[ChatPlexMod_MenuMusic.Data][Music.GetAudioAsync] Can't load audio! Exception:");
+                    Logger.Instance.Error(p_Exception);
+
+                    p_OnError?.Invoke();
+                    yield break;
+                }
             }
 
             var l_RemainingTry  = 15;

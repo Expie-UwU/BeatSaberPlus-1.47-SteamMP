@@ -73,30 +73,56 @@ namespace BeatSaberPlus_NoteTweaker.UI
             {
                 UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(l_StandardGameplaySceneInfo, UnityEngine.SceneManagement.LoadSceneMode.Additive).completed += (__) =>
                 {
-                    var l_BeatmapObjectsInstaller   = Resources.FindObjectsOfTypeAll<BeatmapObjectsInstaller>().FirstOrDefault();
-                    var l_OriginalNotePrefab        = l_BeatmapObjectsInstaller._normalBasicNotePrefab;
+                    try
+                    {
+                        var l_BeatmapObjectsInstaller = Resources.FindObjectsOfTypeAll<BeatmapObjectsInstaller>().FirstOrDefault();
+                        if (l_BeatmapObjectsInstaller != null)
+                        {
+                            var l_OriginalNotePrefab = l_BeatmapObjectsInstaller._normalBasicNotePrefab;
+                            if (l_OriginalNotePrefab != null && l_OriginalNotePrefab.transform.childCount > 0)
+                            {
+                                m_NoteTemplate = GameObject.Instantiate(l_OriginalNotePrefab.transform.GetChild(0).gameObject);
+                                m_NoteTemplate.gameObject.SetActive(false);
+                                GameObject.DontDestroyOnLoad(m_NoteTemplate);
+                            }
 
-                    m_NoteTemplate = GameObject.Instantiate(l_OriginalNotePrefab.transform.GetChild(0).gameObject);
-                    m_NoteTemplate.gameObject.SetActive(false);
+                            var l_OriginalBombPrefab = l_BeatmapObjectsInstaller._bombNotePrefab;
+                            if (l_OriginalBombPrefab != null && l_OriginalBombPrefab.transform.childCount > 0)
+                            {
+                                m_BombTemplate = GameObject.Instantiate(l_OriginalBombPrefab.transform.GetChild(0).gameObject);
+                                m_BombTemplate.gameObject.SetActive(false);
+                                GameObject.DontDestroyOnLoad(m_BombTemplate);
+                            }
 
-                    GameObject.DontDestroyOnLoad(m_NoteTemplate);
+                            var l_OriginalBurstSliderPrefab = l_BeatmapObjectsInstaller._burstSliderNotePrefab;
+                            if (l_OriginalBurstSliderPrefab != null && l_OriginalBurstSliderPrefab.transform.childCount > 0)
+                            {
+                                m_BurstSliderTemplate = GameObject.Instantiate(l_OriginalBurstSliderPrefab.transform.GetChild(0).gameObject);
+                                m_BurstSliderTemplate.gameObject.SetActive(false);
+                                GameObject.DontDestroyOnLoad(m_BurstSliderTemplate);
+                            }
 
-                    var l_OriginalBombPrefab = l_BeatmapObjectsInstaller._bombNotePrefab;
-                    m_BombTemplate = GameObject.Instantiate(l_OriginalBombPrefab.transform.GetChild(0).gameObject);
-                    m_BombTemplate.gameObject.SetActive(false);
-
-                    GameObject.DontDestroyOnLoad(m_BombTemplate);
-
-                    var l_OriginalBurstSliderPrefab = l_BeatmapObjectsInstaller._burstSliderNotePrefab;
-                    m_BurstSliderTemplate = GameObject.Instantiate(l_OriginalBurstSliderPrefab.transform.GetChild(0).gameObject);
-                    m_BurstSliderTemplate.gameObject.SetActive(false);
-
-                    GameObject.DontDestroyOnLoad(m_BurstSliderTemplate);
-
-                    CreatePreview(m_NoteTemplate, m_BombTemplate, m_BurstSliderTemplate);
-
-                    UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(l_StandardGameplaySceneInfo);
-                    UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(l_GameCoreSceneInfo);
+                            if (this != null && this && isActiveAndEnabled && gameObject.activeInHierarchy
+                                && m_NoteTemplate != null && m_BombTemplate != null && m_BurstSliderTemplate != null)
+                            {
+                                CreatePreview(m_NoteTemplate, m_BombTemplate, m_BurstSliderTemplate);
+                            }
+                        }
+                        else
+                        {
+                            Logger.Instance?.Warning("[NoteTweaker][SettingsRightView] BeatmapObjectsInstaller not found after additive scene load.");
+                        }
+                    }
+                    catch (System.Exception l_Ex)
+                    {
+                        Logger.Instance?.Error("[NoteTweaker][SettingsRightView] Failed to extract note preview prefabs:");
+                        Logger.Instance?.Error(l_Ex);
+                    }
+                    finally
+                    {
+                        try { UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(l_StandardGameplaySceneInfo); } catch { }
+                        try { UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(l_GameCoreSceneInfo); } catch { }
+                    }
                 };
             };
         }
@@ -130,7 +156,8 @@ namespace BeatSaberPlus_NoteTweaker.UI
             if (m_CustomPreviewBomb         != null && m_CustomPreviewBomb)         GameObject.Destroy(m_CustomPreviewBomb);
             if (m_CustomPreviewSliderFill   != null && m_CustomPreviewSliderFill)   GameObject.Destroy(m_CustomPreviewSliderFill);
 
-            m_CustomPreviewBomb = null;
+            m_CustomPreviewBomb       = null;
+            m_CustomPreviewSliderFill = null;
 
             if (m_DefaultPreviewTL != null && m_DefaultPreviewTL)   GameObject.Destroy(m_DefaultPreviewTL);
             if (m_DefaultPreviewTR != null && m_DefaultPreviewTR)   GameObject.Destroy(m_DefaultPreviewTR);
@@ -145,7 +172,8 @@ namespace BeatSaberPlus_NoteTweaker.UI
             if (m_DefaultPreviewBomb        != null && m_DefaultPreviewBomb)        GameObject.Destroy(m_DefaultPreviewBomb);
             if (m_DefaultPreviewSliderFill  != null && m_DefaultPreviewSliderFill)  GameObject.Destroy(m_DefaultPreviewSliderFill);
 
-            m_DefaultPreviewBomb = null;
+            m_DefaultPreviewBomb       = null;
+            m_DefaultPreviewSliderFill = null;
         }
         /// <summary>
         /// On view destruction
@@ -156,9 +184,15 @@ namespace BeatSaberPlus_NoteTweaker.UI
                 GameObject.Destroy(m_Parent);
             if (m_NoteTemplate != null && m_NoteTemplate)
                 GameObject.Destroy(m_NoteTemplate);
+            if (m_BombTemplate != null && m_BombTemplate)
+                GameObject.Destroy(m_BombTemplate);
+            if (m_BurstSliderTemplate != null && m_BurstSliderTemplate)
+                GameObject.Destroy(m_BurstSliderTemplate);
 
-            m_Parent        = null;
-            m_NoteTemplate  = null;
+            m_Parent              = null;
+            m_NoteTemplate        = null;
+            m_BombTemplate        = null;
+            m_BurstSliderTemplate = null;
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -171,8 +205,10 @@ namespace BeatSaberPlus_NoteTweaker.UI
         {
             if (m_CustomPreviewTL == null || !m_CustomPreviewTL
              || m_CustomPreviewTR == null || !m_CustomPreviewTR
+             || m_CustomPreviewDL == null || !m_CustomPreviewDL
              || m_CustomPreviewDR == null || !m_CustomPreviewDR
-             || m_CustomPreviewDR == null || !m_CustomPreviewDR)
+             || m_CustomPreviewBomb == null || !m_CustomPreviewBomb
+             || m_CustomPreviewSliderFill == null || !m_CustomPreviewSliderFill)
                 return;
 
             var l_Profile = NTConfig.Instance.GetActiveProfile();
@@ -182,8 +218,8 @@ namespace BeatSaberPlus_NoteTweaker.UI
             m_CustomPreviewDL.transform.localScale = Vector3.one * l_Profile.NotesScale;
             m_CustomPreviewDR.transform.localScale = Vector3.one * l_Profile.NotesScale;
 
-            var l_PlayerData    = Resources.FindObjectsOfTypeAll<PlayerDataModel>().First().playerData;
-            var l_ColorScheme   = l_PlayerData.colorSchemesSettings.overrideDefaultColors ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme() : null;
+            var l_PlayerData    = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault()?.playerData;
+            var l_ColorScheme   = (l_PlayerData != null && l_PlayerData.colorSchemesSettings.overrideDefaultColors) ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme() : null;
             var l_LeftColor     = l_ColorScheme != null ? l_ColorScheme.saberAColor : new Color(0.658823549747467f, 0.125490203499794f,  0.125490203499794f);
             var l_RightColor    = l_ColorScheme != null ? l_ColorScheme.saberBColor : new Color(0.125490203499794f, 0.3921568691730499f, 0.658823549747467f);
 
@@ -195,19 +231,20 @@ namespace BeatSaberPlus_NoteTweaker.UI
             PatchArrow(m_CustomPreviewDL,  l_Profile.ArrowsScale,        ColorU.WithAlpha(l_ArrowLColor, l_Profile.ArrowsIntensity), false);
             PatchArrow(m_CustomPreviewDR,  l_Profile.ArrowsScale,        ColorU.WithAlpha(l_ArrowRColor, l_Profile.ArrowsIntensity), false);
 
-            var l_DotLColor = l_Profile.DotsOverrideColors ? l_Profile.DotsLColor : ColorU.WithAlpha(l_LeftColor,  l_Profile.DotsLColor.a);
-            var l_DotRColor = l_Profile.DotsOverrideColors ? l_Profile.DotsRColor : ColorU.WithAlpha(l_RightColor, l_Profile.DotsRColor.a);
+            var l_DotLColor  = ColorU.WithAlpha(l_Profile.DotsOverrideColors ? l_Profile.DotsLColor : l_LeftColor,  l_Profile.DotsIntensity);
+            var l_DotRColor  = ColorU.WithAlpha(l_Profile.DotsOverrideColors ? l_Profile.DotsRColor : l_RightColor, l_Profile.DotsIntensity);
+            var l_ShowDots   = l_Profile.DotsIntensity > 0f;
 
-            PatchCircle(m_CustomPreviewTL, l_Profile.NotesPrecisonDotsScale,    l_DotLColor,   l_Profile.NotesShowPrecisonDots);
-            PatchCircle(m_CustomPreviewTR, l_Profile.NotesPrecisonDotsScale,    l_DotRColor,   l_Profile.NotesShowPrecisonDots);
-            PatchCircle(m_CustomPreviewDL, l_Profile.DotsScale,                 l_DotLColor,   true);
-            PatchCircle(m_CustomPreviewDR, l_Profile.DotsScale,                 l_DotRColor,   true);
+            PatchCircle(m_CustomPreviewTL, l_Profile.NotesPrecisonDotsScale,    l_DotLColor,   l_ShowDots && l_Profile.NotesShowPrecisonDots);
+            PatchCircle(m_CustomPreviewTR, l_Profile.NotesPrecisonDotsScale,    l_DotRColor,   l_ShowDots && l_Profile.NotesShowPrecisonDots);
+            PatchCircle(m_CustomPreviewDL, l_Profile.DotsScale,                 l_DotLColor,   l_ShowDots);
+            PatchCircle(m_CustomPreviewDR, l_Profile.DotsScale,                 l_DotRColor,   l_ShowDots);
 
             PatchBomb(m_CustomPreviewBomb, l_Profile.BombsOverrideColor ? l_Profile.BombsColor : new Color(0.251f, 0.251f, 0.251f, 1f));
 
             m_CustomPreviewBomb.transform.localScale = Vector3.one * l_Profile.BombsScale;
 
-            PatchCircle(m_CustomPreviewSliderFill, l_Profile.BurstNotesDotsScale, l_DotLColor, true);
+            PatchCircle(m_CustomPreviewSliderFill, l_Profile.BurstNotesDotsScale, l_DotLColor, l_ShowDots);
 
             m_CustomPreviewSliderFill.transform.localScale = Vector3.one * l_Profile.NotesScale;
         }
@@ -221,9 +258,12 @@ namespace BeatSaberPlus_NoteTweaker.UI
         /// <param name="p_NoteTemplate">Note template</param>
         private void CreatePreview(GameObject p_NoteTemplate, GameObject p_BombTemplate, GameObject m_BurstFillTemplate)
         {
+            if (p_NoteTemplate == null || p_BombTemplate == null || m_BurstFillTemplate == null || m_Parent == null)
+                return;
+
             var l_Profile       = NTConfig.Instance.GetActiveProfile();
-            var l_PlayerData    = Resources.FindObjectsOfTypeAll<PlayerDataModel>().First().playerData;
-            var l_ColorScheme   = l_PlayerData.colorSchemesSettings.overrideDefaultColors ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme() : null;
+            var l_PlayerData    = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault()?.playerData;
+            var l_ColorScheme   = (l_PlayerData != null && l_PlayerData.colorSchemesSettings.overrideDefaultColors) ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme() : null;
             var l_LeftColor     = l_ColorScheme != null ? l_ColorScheme.saberAColor : new Color(0.658823549747467f, 0.125490203499794f, 0.125490203499794f);
             var l_RightColor    = l_ColorScheme != null ? l_ColorScheme.saberBColor : new Color(0.125490203499794f, 0.3921568691730499f, 0.658823549747467f);
 
@@ -433,8 +473,15 @@ namespace BeatSaberPlus_NoteTweaker.UI
         /// <param name="p_Show">Show</param>
         private void PatchArrow(GameObject p_Note, float p_Scale, Color p_Color, bool p_Show)
         {
-            p_Note.transform.Find("NoteArrow").transform.localScale = Vector3.one * p_Scale;
-            p_Note.transform.Find("NoteArrow").gameObject.SetActive(p_Show);
+            if (p_Note == null)
+                return;
+
+            var l_Arrow = p_Note.transform.Find("NoteArrow");
+            if (l_Arrow != null)
+            {
+                l_Arrow.transform.localScale = Vector3.one * p_Scale;
+                l_Arrow.gameObject.SetActive(p_Show);
+            }
 
             var l_Glow = p_Note.transform.Find("NoteArrowGlow");
             if (l_Glow)
@@ -447,7 +494,9 @@ namespace BeatSaberPlus_NoteTweaker.UI
                     l_PropertyBlockController.ApplyChanges();
                 }
 
-                l_Glow.GetComponent<Renderer>().enabled = p_Show;
+                var l_GlowRenderer = l_Glow.GetComponent<Renderer>();
+                if (l_GlowRenderer != null)
+                    l_GlowRenderer.enabled = p_Show;
             }
         }
         /// <summary>
@@ -459,6 +508,9 @@ namespace BeatSaberPlus_NoteTweaker.UI
         /// <param name="p_Show">Show</param>
         private void PatchCircle(GameObject p_Note, float p_Scale, Color p_Color, bool p_Show)
         {
+            if (p_Note == null)
+                return;
+
             var l_CircleGlow    = p_Note.transform.Find("NoteCircleGlow");
             var l_Circle        = p_Note.transform.Find("Circle");
             if (l_CircleGlow)
@@ -471,7 +523,9 @@ namespace BeatSaberPlus_NoteTweaker.UI
                     l_PropertyBlockController.ApplyChanges();
                 }
 
-                l_CircleGlow.GetComponent<Renderer>().enabled = p_Show;
+                var l_R = l_CircleGlow.GetComponent<Renderer>();
+                if (l_R != null)
+                    l_R.enabled = p_Show;
             }
             else if (l_Circle)
             {
@@ -483,7 +537,9 @@ namespace BeatSaberPlus_NoteTweaker.UI
                     l_PropertyBlockController.ApplyChanges();
                 }
 
-                l_Circle.GetComponent<Renderer>().enabled = p_Show;
+                var l_R = l_Circle.GetComponent<Renderer>();
+                if (l_R != null)
+                    l_R.enabled = p_Show;
             }
         }
         /// <summary>
@@ -493,7 +549,12 @@ namespace BeatSaberPlus_NoteTweaker.UI
         /// <param name="p_Color">Color</param>
         private void PatchBomb(GameObject p_Object, Color p_Color)
         {
-            p_Object.GetComponent<Renderer>().material.SetColor("_SimpleColor", p_Color);
+            if (p_Object == null)
+                return;
+
+            var l_Renderer = p_Object.GetComponent<Renderer>() ?? p_Object.GetComponentInChildren<Renderer>();
+            if (l_Renderer != null && l_Renderer.material != null)
+                Patches.PBombNoteController.ApplyBombMaterialColor(l_Renderer.material, p_Color);
         }
     }
 }

@@ -1003,7 +1003,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         {
                             var l_BasicData = l_Beatmap.GetDifficultyBeatmapData(in l_Key);
                             if (l_BasicData != null)
-                                l_Extra += $" | {l_BasicData.notesCount} Notes | NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
+                            {
+                                if (l_BasicData.notesCount > 0)
+                                    l_Extra += $" | {l_BasicData.notesCount} Notes";
+                                if (l_BasicData.noteJumpMovementSpeed > 0.01f)
+                                    l_Extra += $" | NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
+                            }
                         }
                     }
 
@@ -1155,14 +1160,18 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             if (p_Level.previewMediaData is FileSystemPreviewMediaData l_FsData && !string.IsNullOrEmpty(l_FsData._previewAudioClipPath))
             {
-                using (var l_Req = UnityWebRequestMultimedia.GetAudioClip("file:///" + l_FsData._previewAudioClipPath, AudioType.OGGVORBIS))
+                string l_Uri;
+                try { l_Uri = new Uri(l_FsData._previewAudioClipPath).AbsoluteUri; }
+                catch { l_Uri = "file:///" + l_FsData._previewAudioClipPath.Replace('\\', '/'); }
+
+                using (var l_Req = UnityWebRequestMultimedia.GetAudioClip(l_Uri, AudioType.OGGVORBIS))
                 {
                     yield return l_Req.SendWebRequest();
                     if (l_Req.result == UnityWebRequest.Result.Success)
                     {
                         var l_Clip = DownloadHandlerAudioClip.GetContent(l_Req);
                         if (l_Clip != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
-                            m_SongPreviewPlayer.CrossfadeTo(l_Clip, 0.45f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+                            m_SongPreviewPlayer.CrossfadeTo(l_Clip, -3f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
                     }
                 }
             }
@@ -1173,7 +1182,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     yield return null;
 
                 if (l_Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && l_Task.Result != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
-                    m_SongPreviewPlayer.CrossfadeTo(l_Task.Result, 0.45f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+                    m_SongPreviewPlayer.CrossfadeTo(l_Task.Result, -3f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
             }
         }
 

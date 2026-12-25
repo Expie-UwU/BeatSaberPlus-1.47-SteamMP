@@ -69,20 +69,26 @@ namespace BeatSaberPlus_NoteTweaker.Patches
         ////////////////////////////////////////////////////////////////////////////
 
         /// <summary>
-        /// Prefix
+        /// Postfix
         /// </summary>
         /// <param name="__instance">ColorVisual component instance</param>
         /// <param name="____colorManager">ColorManager instance</param>
-        /// <param name="____noteController">NoteController instance</param>
-        /// <param name="____arrowMeshRenderers">MeshRenderer instance</param>
-        /// <param name="____circleMeshRenderers">SpriteRenderer instance</param>
+        /// <param name="____noteController">NoteControllerBase instance</param>
+        /// <param name="____arrowMeshRenderers">MeshRenderer instances</param>
+        /// <param name="____circleMeshRenderers">MeshRenderer instances</param>
+        /// <param name="____materialPropertyBlockControllers">MaterialPropertyBlockController instances</param>
         internal static void Postfix(ColorNoteVisuals __instance,
-                             ref ColorManager ____colorManager,
-                             ref NoteController ____noteController,
-                             ref MeshRenderer[] ____arrowMeshRenderers,
-                             ref MeshRenderer[] ____circleMeshRenderers,
-                             ref MaterialPropertyBlockController[] ____materialPropertyBlockControllers)
+                             ColorManager ____colorManager,
+                             NoteControllerBase ____noteController,
+                             MeshRenderer[] ____arrowMeshRenderers,
+                             MeshRenderer[] ____circleMeshRenderers,
+                             MaterialPropertyBlockController[] ____materialPropertyBlockControllers)
         {
+            if (____noteController == null || ____noteController.noteData == null)
+                return;
+
+            m_ColorManager = ____colorManager;
+
             // On the fly caching
             if (!_cache.TryGetValue(__instance, out var cached))
             {
@@ -91,15 +97,20 @@ namespace BeatSaberPlus_NoteTweaker.Patches
 
                 // =====
 
-                cached.arrowMeshRenderersTransforms = new Transform[____arrowMeshRenderers.Length];
+                var l_Arrows = ____arrowMeshRenderers ?? Array.Empty<MeshRenderer>();
+                cached.arrowMeshRenderersTransforms = new Transform[l_Arrows.Length];
                 _arrowGlowTransforms.Clear();
                 _arrowGlowMaterialPropertyBlockControllers.Clear();
 
-                for (int i = 0; i < ____arrowMeshRenderers.Length; ++i)
+                for (int i = 0; i < l_Arrows.Length; ++i)
                 {
-                    cached.arrowMeshRenderersTransforms[i] = ____arrowMeshRenderers[i].transform;
+                    if (l_Arrows[i] == null)
+                        continue;
 
-                    var glowTransform = ____arrowMeshRenderers[i].transform.parent.Find("NoteArrowGlow");
+                    cached.arrowMeshRenderersTransforms[i] = l_Arrows[i].transform;
+
+                    var l_Parent = l_Arrows[i].transform.parent;
+                    var glowTransform = l_Parent != null ? l_Parent.Find("NoteArrowGlow") : null;
                     if (glowTransform)
                     {
                         _arrowGlowTransforms.Add(glowTransform);
@@ -119,14 +130,18 @@ namespace BeatSaberPlus_NoteTweaker.Patches
 
                 // =====
 
-                cached.circleMeshRenderersTransforms = new Transform[____circleMeshRenderers.Length];
+                var l_Circles = ____circleMeshRenderers ?? Array.Empty<MeshRenderer>();
+                cached.circleMeshRenderersTransforms = new Transform[l_Circles.Length];
                 _circleMaterialPropertyBlockControllers.Clear();
-                for (int i = 0; i < ____circleMeshRenderers.Length; ++i)
+                for (int i = 0; i < l_Circles.Length; ++i)
                 {
-                    cached.circleMeshRenderersTransforms[i] = ____circleMeshRenderers[i].transform;
+                    if (l_Circles[i] == null)
+                        continue;
+
+                    cached.circleMeshRenderersTransforms[i] = l_Circles[i].transform;
 
                     _componentsCache.Clear();
-                    ____circleMeshRenderers[i].GetComponents(_componentsCache);
+                    l_Circles[i].GetComponents(_componentsCache);
 
                     if (_componentsCache.Count > 0)
                         _circleMaterialPropertyBlockControllers.AddRange(_componentsCache);
@@ -141,12 +156,15 @@ namespace BeatSaberPlus_NoteTweaker.Patches
             }
 
             var colorType = ____noteController.noteData.colorType;
+            var l_Blocks = ____materialPropertyBlockControllers ?? Array.Empty<MaterialPropertyBlockController>();
             if (m_BlockColorsEnabled)
             {
                 var blockColor = colorType == ColorType.ColorA ? m_LeftBlockColor : m_RightBlockColor;
-                for (int i = 0; i < ____materialPropertyBlockControllers.Length; ++i)
+                for (int i = 0; i < l_Blocks.Length; ++i)
                 {
-                    var block = ____materialPropertyBlockControllers[i];
+                    var block = l_Blocks[i];
+                    if (block == null)
+                        continue;
                     block.materialPropertyBlock.SetColor(_colorId, blockColor);
                     block.ApplyChanges();
                 }
@@ -157,13 +175,15 @@ namespace BeatSaberPlus_NoteTweaker.Patches
                     for (int mbi = 0; mbi < cached.arrowGlowMaterialPropertyBlockControllers.Length; ++mbi)
                     {
                         var currentBlock = cached.arrowGlowMaterialPropertyBlockControllers[mbi];
+                        if (currentBlock == null)
+                            continue;
                         currentBlock.materialPropertyBlock.SetColor(_colorId, newArrowGlowColor);
                         currentBlock.ApplyChanges();
                     }
                 }
             }
 
-            if (!m_Enabled)
+            if (!m_Enabled || ____colorManager == null)
                 return;
 
             var cutDirection = ____noteController.noteData.cutDirection;
@@ -179,14 +199,22 @@ namespace BeatSaberPlus_NoteTweaker.Patches
                 arrowColor = ColorU.WithAlpha(isRight ? m_RightBlockColor : m_LeftBlockColor, 0.6f);
 
             for (int l_I = 0; l_I < cached.arrowMeshRenderersTransforms.Length; ++l_I)
-                cached.arrowMeshRenderersTransforms[l_I].localScale = m_ArrowScale;
+            {
+                if (cached.arrowMeshRenderersTransforms[l_I] != null)
+                    cached.arrowMeshRenderersTransforms[l_I].localScale = m_ArrowScale;
+            }
 
             for (int i = 0; i < cached.arrowGlowTransforms.Length; ++i)
-                 cached.arrowGlowTransforms[i].localScale = m_ArrowGlowScale;
+            {
+                if (cached.arrowGlowTransforms[i] != null)
+                    cached.arrowGlowTransforms[i].localScale = m_ArrowGlowScale;
+            }
 
             for (int i = 0; i < cached.arrowGlowMaterialPropertyBlockControllers.Length; ++i)
             {
                 var currentBlock = cached.arrowGlowMaterialPropertyBlockControllers[i];
+                if (currentBlock == null)
+                    continue;
                 currentBlock.materialPropertyBlock.SetColor(_colorId, arrowColor);
                 currentBlock.ApplyChanges();
             }
@@ -197,14 +225,25 @@ namespace BeatSaberPlus_NoteTweaker.Patches
             var circleScale = cached.isBurstNote ? m_BurstCircleScale : (cutDirection == NoteCutDirection.Any ? m_CircleScale : m_PrecisionCircleScale);
 
             for (int i = 0; i < cached.circleMeshRenderersTransforms.Length; ++i)
-                cached.circleMeshRenderersTransforms[i].localScale = circleScale;
+            {
+                if (cached.circleMeshRenderersTransforms[i] != null)
+                    cached.circleMeshRenderersTransforms[i].localScale = circleScale;
+            }
 
-            for (int i = 0; i < ____circleMeshRenderers.Length; ++i)
-                ____circleMeshRenderers[i].enabled = dotEnabled;
-            
+            if (____circleMeshRenderers != null)
+            {
+                for (int i = 0; i < ____circleMeshRenderers.Length; ++i)
+                {
+                    if (____circleMeshRenderers[i] != null)
+                        ____circleMeshRenderers[i].enabled = dotEnabled;
+                }
+            }
+
             for (int i = 0; i < cached.circleMaterialPropertyBlockControllers.Length; ++i)
             {
                 var currentBlock = cached.circleMaterialPropertyBlockControllers[i];
+                if (currentBlock == null)
+                    continue;
                 currentBlock.materialPropertyBlock.SetColor(_colorId, dotColor);
                 currentBlock.ApplyChanges();
             }

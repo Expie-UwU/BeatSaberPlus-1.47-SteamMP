@@ -444,12 +444,15 @@ namespace BeatSaberPlus_NoteTweaker.UI
         /// </summary>
         private void ProfilesTab_Refresh()
         {
+            NTConfig.Instance.GetActiveProfile();
+
             m_Items.Clear();
             for (var l_I = 0; l_I < NTConfig.Instance.Profiles.Count; ++l_I)
                 m_Items.Add(new TextListItem(NTConfig.Instance.Profiles[l_I].Name, null, TMPro.TextAlignmentOptions.CaplineGeoAligned));
 
             m_ProfilesTab_List.SetListItems(m_Items);
-            m_ProfilesTab_List.SetSelectedListItem(m_Items[NTConfig.Instance.ActiveProfile]);
+            if (m_Items.Count > 0)
+                m_ProfilesTab_List.SetSelectedListItem(m_Items[Mathf.Clamp(NTConfig.Instance.ActiveProfile, 0, m_Items.Count - 1)]);
         }
         /// <summary>
         /// On item selected
@@ -516,7 +519,7 @@ namespace BeatSaberPlus_NoteTweaker.UI
                     return;
 
                 NTConfig.Instance.Profiles.Remove(NTConfig.Instance.GetActiveProfile());
-                NTConfig.Instance.ActiveProfile = Mathf.Clamp(NTConfig.Instance.ActiveProfile - 1, 0, NTConfig.Instance.Profiles.Count);
+                NTConfig.Instance.ActiveProfile = Mathf.Clamp(NTConfig.Instance.ActiveProfile - 1, 0, Mathf.Max(0, NTConfig.Instance.Profiles.Count - 1));
                 ProfilesTab_Refresh();
                 RefreshSettings();
             });

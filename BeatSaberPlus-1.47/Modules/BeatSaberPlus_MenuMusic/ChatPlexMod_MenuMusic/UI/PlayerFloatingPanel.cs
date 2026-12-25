@@ -25,6 +25,9 @@ namespace ChatPlexMod_MenuMusic.UI
         private CP_SDK.Misc.FastCancellationToken   m_CancellationToken = new CP_SDK.Misc.FastCancellationToken();
         private Sprite                              m_PlaySprite        = null;
         private Sprite                              m_PauseSprite       = null;
+        private Sprite                              m_DynamicCoverSprite = null;
+        private Sprite                              m_DynamicBgSprite    = null;
+        private Sprite                              m_DefaultCoverSprite = null;
 
         private Data.Music                          m_CurrentMusic = null;
 
@@ -45,6 +48,9 @@ namespace ChatPlexMod_MenuMusic.UI
             var l_PrevSprite        = CP_SDK.Unity.SpriteU.CreateFromRaw(CP_SDK.Misc.Resources.FromRelPath(l_Assembly, "ChatPlexMod_MenuMusic.Resources.Prev.png"));
             var l_RandSprite        = CP_SDK.Unity.SpriteU.CreateFromRaw(CP_SDK.Misc.Resources.FromRelPath(l_Assembly, "ChatPlexMod_MenuMusic.Resources.Rand.png"));
             var l_SoundSprite       = CP_SDK.Unity.SpriteU.CreateFromRaw(CP_SDK.Misc.Resources.FromRelPath(l_Assembly, "ChatPlexMod_MenuMusic.Resources.Sound.png"));
+            var l_DefaultCoverBytes = CP_SDK.Misc.Resources.FromRelPath(l_Assembly, "ChatPlexMod_MenuMusic.Resources.DefaultCover.png");
+            if (l_DefaultCoverBytes != null && l_DefaultCoverBytes.Length > 0)
+                m_DefaultCoverSprite = CP_SDK.Unity.SpriteU.CreateFromRaw(l_DefaultCoverBytes);
 
             m_PlaySprite    = l_PlaySprite;
             m_PauseSprite   = l_PauseSprite;
@@ -77,6 +83,7 @@ namespace ChatPlexMod_MenuMusic.UI
                             })
                     )
                     .SetBackground(true, Color.white)
+                    .SetBackgroundSprite(m_DefaultCoverSprite)
                     .SetWidth(18f).SetHeight(18f)
                     .Bind(ref m_MusicCover),
 
@@ -180,6 +187,33 @@ namespace ChatPlexMod_MenuMusic.UI
         {
             UpdateVolume();
         }
+        /// <summary>
+        /// On view destruction
+        /// </summary>
+        protected override sealed void OnViewDestruction()
+        {
+            m_CancellationToken.Cancel();
+            DestroyDynamicSprite(ref m_DynamicCoverSprite);
+            DestroyDynamicSprite(ref m_DynamicBgSprite);
+            DestroyDynamicSprite(ref m_DefaultCoverSprite);
+        }
+
+        private static void DestroyDynamicSprite(ref Sprite p_Sprite)
+        {
+            if (p_Sprite == null)
+                return;
+
+            try
+            {
+                var l_Tex = p_Sprite.texture;
+                Object.Destroy(p_Sprite);
+                if (l_Tex != null)
+                    Object.Destroy(l_Tex);
+            }
+            catch { }
+
+            p_Sprite = null;
+        }
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -220,8 +254,23 @@ namespace ChatPlexMod_MenuMusic.UI
                 {
                     Utils.ArtProvider.Prepare(x, m_CancellationToken, (p_Cover, p_Background) =>
                     {
+                        if (!this || m_MusicCover?.Element == null || m_MusicBackground?.Element == null)
+                        {
+                            DestroyDynamicSprite(ref p_Cover);
+                            DestroyDynamicSprite(ref p_Background);
+                            return;
+                        }
+
+                        var l_OldCover = m_DynamicCoverSprite;
+                        var l_OldBg    = m_DynamicBgSprite;
+                        m_DynamicCoverSprite = p_Cover;
+                        m_DynamicBgSprite    = p_Background;
+
                         m_MusicCover.SetBackgroundSprite(p_Cover);
                         m_MusicBackground.SetBackgroundSprite(p_Background);
+
+                        DestroyDynamicSprite(ref l_OldCover);
+                        DestroyDynamicSprite(ref l_OldBg);
                     });
                 }, null);
 

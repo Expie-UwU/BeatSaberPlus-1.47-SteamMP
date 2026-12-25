@@ -86,7 +86,7 @@ namespace BeatSaberPlus_NoteTweaker
 
             if (ActiveProfile < 0 || ActiveProfile >= Profiles.Count)
             {
-                ActiveProfile %= Profiles.Count;
+                ActiveProfile = Mathf.Clamp(ActiveProfile, 0, Mathf.Max(0, Profiles.Count - 1));
                 Save();
             }
 

@@ -16,6 +16,8 @@
 #error Missing game implementation
 #endif
         {
+            p_SongDuration = UnityEngine.Mathf.Max(1f, p_SongDuration);
+
             var l_Graph         = new Graph(p_SongDuration);
             var l_NPSSRaw       = CP_SDK.Pool.ListPool<float>.Get();
             var l_DataPoints    = CP_SDK.Pool.ListPool<GraphPoint>.Get();
@@ -39,7 +41,8 @@
                     if (l_Object.type != BeatmapDataItem.BeatmapDataItemType.BeatmapObject
                         || !(l_Object is NoteData l_NoteData)
                         || l_NoteData.colorType == ColorType.None
-                        || (int)l_NoteData.time >= (int)(p_SongDuration + 1f))
+                        || l_NoteData.time < 0f
+                        || (int)l_NoteData.time >= l_NPSSRaw.Count)
                         continue;
 
                     l_NPSSRaw[(int)l_NoteData.time]++;

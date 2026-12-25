@@ -1085,10 +1085,19 @@ namespace CP_SDK_BS.Game
 
             var l_PlayerData        = m_PlayerDataModel?._playerData;
             var l_LevelStatsData    = l_PlayerData?.levelsStatsData;
+            if (l_LevelStatsData == null)
+            {
+                p_HaveAllScores = false;
+                return l_Results;
+            }
+
+            bool l_HasAnyKey = false;
             foreach (var l_BeatmapKey in l_BeatmapLevel.GetBeatmapKeys())
             {
                 if (!TryGetBeatmapCharacteristicSOBySerializedName(l_BeatmapKey.characteristic.SerializedName(), out var l_CharSO))
                     continue;
+
+                l_HasAnyKey = true;
 
                 if (!l_Results.ContainsKey(l_CharSO))
                     l_Results.Add(l_CharSO, new List<(BeatmapDifficulty, int)>());
@@ -1104,6 +1113,9 @@ namespace CP_SDK_BS.Game
                     l_Results[l_CharSO].Add((l_BeatmapKey.difficulty, -1));
                 }
             }
+
+            if (!l_HasAnyKey)
+                p_HaveAllScores = false;
 
             return l_Results;
         }

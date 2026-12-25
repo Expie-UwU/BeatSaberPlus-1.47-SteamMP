@@ -64,8 +64,11 @@ namespace BeatSaberPlus_NoteTweaker.UI.Modals
             m_Selected = string.Empty;
 
             var l_Files = new List<string>();
-            foreach (var l_File in System.IO.Directory.GetFiles(NoteTweaker.IMPORT_FOLDER, "*.bspnt"))
-                l_Files.Add(System.IO.Path.GetFileNameWithoutExtension(l_File));
+            if (System.IO.Directory.Exists(NoteTweaker.IMPORT_FOLDER))
+            {
+                foreach (var l_File in System.IO.Directory.GetFiles(NoteTweaker.IMPORT_FOLDER, "*.bspnt"))
+                    l_Files.Add(System.IO.Path.GetFileNameWithoutExtension(l_File));
+            }
 
             m_Dropdown.SetOptions(l_Files);
 
@@ -100,10 +103,9 @@ namespace BeatSaberPlus_NoteTweaker.UI.Modals
                         new CP_SDK.Config.JsonConverters.ColorConverter()
                     });
 
-                    l_NewProfile.Name += " (Imported)";
-
                     if (l_NewProfile != null)
                     {
+                        l_NewProfile.Name += " (Imported)";
                         NTConfig.Instance.Profiles.Add(l_NewProfile);
 
                         VController.CloseModal(this);

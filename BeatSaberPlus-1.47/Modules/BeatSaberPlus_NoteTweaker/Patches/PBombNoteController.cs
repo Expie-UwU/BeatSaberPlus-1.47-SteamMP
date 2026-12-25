@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BeatSaberPlus_NoteTweaker.Patches
@@ -10,8 +11,10 @@ namespace BeatSaberPlus_NoteTweaker.Patches
     [HarmonyPatch(nameof(BombNoteController.Init))]
     public class PBombNoteController : BombNoteController
     {
-        private static int      SIMPLE_COLOR_ID = Shader.PropertyToID("_SimpleColor");
-        private static Color    DEFAULT_COLOR   = new Color(0.251f, 0.251f, 0.251f, 1.000f);
+        private static readonly int   SIMPLE_COLOR_ID = Shader.PropertyToID("_SimpleColor");
+        private static readonly int   COLOR_ID        = Shader.PropertyToID("_Color");
+        private static readonly int   BASE_COLOR_ID   = Shader.PropertyToID("_BaseColor");
+        private static readonly Color DEFAULT_COLOR   = new Color(0.251f, 0.251f, 0.251f, 1.000f);
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -25,29 +28,62 @@ namespace BeatSaberPlus_NoteTweaker.Patches
         private static float    m_InvScale;
         private static Vector3  m_TempScale;
         private static float    m_TempInvScale;
+        private static readonly HashSet<int> m_ScaledInstances = new HashSet<int>();
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
+
+        internal static void ApplyBombMaterialColor(Material p_Mat, Color p_Color)
+        {
+            if (p_Mat == null || !p_Mat)
+                return;
+
+            if (p_Mat.HasProperty(SIMPLE_COLOR_ID))
+                p_Mat.SetColor(SIMPLE_COLOR_ID, p_Color);
+            else if (p_Mat.HasProperty(COLOR_ID))
+                p_Mat.SetColor(COLOR_ID, p_Color);
+            else if (p_Mat.HasProperty(BASE_COLOR_ID))
+                p_Mat.SetColor(BASE_COLOR_ID, p_Color);
+        }
 
         /// <summary>
         /// Postfix Init
         /// </summary>
-        internal static void Postfix(ref BombNoteController __instance, ref CuttableBySaber ____cuttableBySaber)
+        internal static void Postfix(BombNoteController __instance, CuttableBySaber ____cuttableBySaber)
         {
             if (!m_SharedMaterial)
-                m_SharedMaterial = __instance.GetComponentInChildren<Renderer>().sharedMaterial;
+            {
+                var l_Renderer = __instance.GetComponentInChildren<Renderer>();
+                if (l_Renderer != null)
+                    m_SharedMaterial = l_Renderer.sharedMaterial;
+            }
 
             if (m_ShouldRecolorize && m_SharedMaterial)
             {
-                m_SharedMaterial.SetColor(SIMPLE_COLOR_ID, m_Color);
+                ApplyBombMaterialColor(m_SharedMaterial, m_Color);
                 m_ShouldRecolorize = false;
             }
 
-            if (!m_Enabled && !m_TempEnabled)
-                return;
+            var l_InstanceId = __instance.GetInstanceID();
+            var l_Collider = ____cuttableBySaber != null
+                ? (____cuttableBySaber.GetComponent<SphereCollider>() ?? ____cuttableBySaber.GetComponentInChildren<SphereCollider>())
+                : null;
 
-            __instance.transform.localScale                  = m_TempEnabled ? m_TempScale       : m_Scale;
-            ____cuttableBySaber.GetComponent<SphereCollider>().radius   = 0.18f * (m_TempEnabled ? m_TempInvScale : m_InvScale);
+            if (!m_Enabled && !m_TempEnabled)
+            {
+                if (m_ScaledInstances.Remove(l_InstanceId))
+                {
+                    __instance.transform.localScale = Vector3.one;
+                    if (l_Collider != null)
+                        l_Collider.radius = 0.18f;
+                }
+                return;
+            }
+
+            m_ScaledInstances.Add(l_InstanceId);
+            __instance.transform.localScale = m_TempEnabled ? m_TempScale : m_Scale;
+            if (l_Collider != null)
+                l_Collider.radius = 0.18f * (m_TempEnabled ? m_TempInvScale : m_InvScale);
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -69,14 +105,17 @@ namespace BeatSaberPlus_NoteTweaker.Patches
             m_InvScale              =  1f / l_BombScale;
 
             if (p_OnSceneSwitch)
+            {
                 m_TempEnabled = false;
+                m_ScaledInstances.Clear();
+            }
 
             if (m_SharedMaterial)
             {
                 if (CP_SDK_BS.Game.Logic.ActiveScene == CP_SDK_BS.Game.Logic.ESceneType.Playing)
-                    m_SharedMaterial.SetColor(SIMPLE_COLOR_ID, m_Color);
+                    ApplyBombMaterialColor(m_SharedMaterial, m_Color);
                 else
-                    m_SharedMaterial.SetColor(SIMPLE_COLOR_ID, DEFAULT_COLOR);
+                    ApplyBombMaterialColor(m_SharedMaterial, DEFAULT_COLOR);
             }
         }
         /// <summary>

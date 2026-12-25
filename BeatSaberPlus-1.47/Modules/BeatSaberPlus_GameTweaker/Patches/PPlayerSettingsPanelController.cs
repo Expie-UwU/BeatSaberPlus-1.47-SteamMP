@@ -92,7 +92,8 @@ namespace BeatSaberPlus_GameTweaker.Patches
                     {
                         m_NoteJumpFixedDurationSettingsController.values = l_NewReactionTimeList.ToArray();
                         m_NoteJumpFixedDurationSettingsController.GetInitValues(out var _, out var __);
-                        m_NoteJumpFixedDurationSettingsController.transform.GetChild(2).transform.localScale = Vector3.zero;
+                        if (m_NoteJumpFixedDurationSettingsController.transform.childCount > 2)
+                            m_NoteJumpFixedDurationSettingsController.transform.GetChild(2).transform.localScale = Vector3.zero;
 
                         m_CustomReactionTime = CP_SDK.UI.UISystem.SliderFactory.Create("", m_NoteJumpFixedDurationSettingsController.transform);
                         m_CustomReactionTime.RTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -155,6 +156,16 @@ namespace BeatSaberPlus_GameTweaker.Patches
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
 
+        private static void SafeSetAsFirstSibling(Component p_Comp, bool p_UseParent)
+        {
+            if (p_Comp == null || !p_Comp)
+                return;
+
+            var l_Target = p_UseParent ? p_Comp.transform.parent : p_Comp.transform;
+            if (l_Target != null && l_Target)
+                l_Target.SetAsFirstSibling();
+        }
+
         /// <summary>
         /// Set if the effect is enabled
         /// </summary>
@@ -164,35 +175,50 @@ namespace BeatSaberPlus_GameTweaker.Patches
             if (m_EnvironmentEffectsFilterDefaultPresetDropdown == null || m_NoteJumpStartBeatOffsetDropdown == null || m_SfxVolumeSettingsController == null)
                 return;
 
-            m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent.parent.GetComponent<VerticalLayoutGroup>().enabled = true;
+            var l_LayoutGroup = m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent?.parent?.GetComponent<VerticalLayoutGroup>();
+            if (l_LayoutGroup != null)
+                l_LayoutGroup.enabled = true;
 
             if (p_AddOverrideLightsIntensityOption && (m_OverrideLightsIntensitySetting == null || !m_OverrideLightsIntensitySetting))
             {
-                m_OverrideLightsIntensitySetting = GameObject.Instantiate(
-                    m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent.gameObject,
-                    m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent.parent
-                );
-
-                GameObject.DestroyImmediate(m_OverrideLightsIntensitySetting.transform.Find("SimpleTextDropDown").gameObject);
-
-                m_OverrideLightsIntensitySetting.GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = false;
-                m_OverrideLightsIntensitySetting.GetComponentInChildren<TextMeshProUGUI>().text = "Override lights intensity";
-
-                var l_Slider = CP_SDK.UI.UISystem.SliderFactory.Create("", m_OverrideLightsIntensitySetting.transform);
-                l_Slider.RTransform.anchorMin = new Vector2(0.5f, 0.5f);
-                l_Slider.RTransform.anchorMax = new Vector2(1.0f, 0.5f);
-                l_Slider.RTransform.sizeDelta = new Vector2(0.0f, 5.0f);
-                l_Slider.SetColor(ColorU.ToUnityColor("#404040"));
-                l_Slider.SetMinValue(0.0f);
-                l_Slider.SetMaxValue(10.0f);
-                l_Slider.SetIncrements(0.01f);
-                l_Slider.SetFormatter(CP_SDK.UI.ValueFormatters.Percentage);
-                l_Slider.SetValue(GTConfig.Instance.PlayerOptions.OverrideLightIntensity);
-                l_Slider.OnValueChanged((x) =>
+                var l_SourceParent = m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent;
+                if (l_SourceParent != null && l_SourceParent.parent != null)
                 {
-                    GTConfig.Instance.PlayerOptions.OverrideLightIntensity = (float)x;
-                    GTConfig.Instance.Save();
-                });
+                    m_OverrideLightsIntensitySetting = GameObject.Instantiate(
+                        l_SourceParent.gameObject,
+                        l_SourceParent.parent
+                    );
+
+                    var l_DropdownGO = m_OverrideLightsIntensitySetting.transform.Find("SimpleTextDropDown")?.gameObject
+                                    ?? m_OverrideLightsIntensitySetting.GetComponentInChildren<HMUI.SimpleTextDropdown>(true)?.gameObject
+                                    ?? m_OverrideLightsIntensitySetting.GetComponentInChildren<HMUI.DropdownWithTableView>(true)?.gameObject;
+                    if (l_DropdownGO != null)
+                        GameObject.DestroyImmediate(l_DropdownGO);
+
+                    var l_Localized = m_OverrideLightsIntensitySetting.GetComponentInChildren<LocalizedTextMeshProUGUI>(true);
+                    if (l_Localized != null)
+                        l_Localized.enabled = false;
+
+                    var l_Label = m_OverrideLightsIntensitySetting.GetComponentInChildren<TextMeshProUGUI>(true);
+                    if (l_Label != null)
+                        l_Label.text = "Override lights intensity";
+
+                    var l_Slider = CP_SDK.UI.UISystem.SliderFactory.Create("", m_OverrideLightsIntensitySetting.transform);
+                    l_Slider.RTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                    l_Slider.RTransform.anchorMax = new Vector2(1.0f, 0.5f);
+                    l_Slider.RTransform.sizeDelta = new Vector2(0.0f, 5.0f);
+                    l_Slider.SetColor(ColorU.ToUnityColor("#404040"));
+                    l_Slider.SetMinValue(0.0f);
+                    l_Slider.SetMaxValue(10.0f);
+                    l_Slider.SetIncrements(0.01f);
+                    l_Slider.SetFormatter(CP_SDK.UI.ValueFormatters.Percentage);
+                    l_Slider.SetValue(GTConfig.Instance.PlayerOptions.OverrideLightIntensity);
+                    l_Slider.OnValueChanged((x) =>
+                    {
+                        GTConfig.Instance.PlayerOptions.OverrideLightIntensity = (float)x;
+                        GTConfig.Instance.Save();
+                    });
+                }
             }
             else if (!p_AddOverrideLightsIntensityOption && m_OverrideLightsIntensitySetting != null && m_OverrideLightsIntensitySetting)
             {
@@ -202,43 +228,43 @@ namespace BeatSaberPlus_GameTweaker.Patches
 
             if (p_Enabled)
             {
-                m_SaberTrailIntensitySettingsController.transform.parent.SetAsFirstSibling();
-                m_HideNoteSpawnEffectToggle.transform.parent.SetAsFirstSibling();
-                m_ReduceDebrisToggle.transform.parent.SetAsFirstSibling();
-                m_AdaptiveSfxToggle.transform.parent.SetAsFirstSibling();
-                m_SfxVolumeSettingsController.transform.parent.SetAsFirstSibling();
-                m_LeftHandedToggle.transform.parent.SetAsFirstSibling();
-                m_AutomaticPlayerHeightToggle.transform.parent.SetAsFirstSibling();
-                m_EnvironmentEffectsFilterExpertPlusPresetDropdown.transform.parent.SetAsFirstSibling();
-                m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_SaberTrailIntensitySettingsController, true);
+                SafeSetAsFirstSibling(m_HideNoteSpawnEffectToggle, true);
+                SafeSetAsFirstSibling(m_ReduceDebrisToggle, true);
+                SafeSetAsFirstSibling(m_AdaptiveSfxToggle, true);
+                SafeSetAsFirstSibling(m_SfxVolumeSettingsController, true);
+                SafeSetAsFirstSibling(m_LeftHandedToggle, true);
+                SafeSetAsFirstSibling(m_AutomaticPlayerHeightToggle, true);
+                SafeSetAsFirstSibling(m_EnvironmentEffectsFilterExpertPlusPresetDropdown, true);
+                SafeSetAsFirstSibling(m_EnvironmentEffectsFilterDefaultPresetDropdown, true);
                 if (m_OverrideLightsIntensitySetting != null && m_OverrideLightsIntensitySetting) m_OverrideLightsIntensitySetting.transform.SetAsFirstSibling();
-                m_AdvanceHudToggle.transform.parent.SetAsFirstSibling();
-                m_NoTextsAndHudsToggle.transform.parent.SetAsFirstSibling();
-                m_NoteJumpFixedDurationSettingsController.transform.SetAsFirstSibling();
-                m_NoteJumpStartBeatOffsetDropdown.transform.parent.SetAsFirstSibling();
-                m_NoteJumpDurationTypeSettingsDropdown.transform.SetAsFirstSibling();
-                m_PlayerHeightSettingsController.transform.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_AdvanceHudToggle, true);
+                SafeSetAsFirstSibling(m_NoTextsAndHudsToggle, true);
+                SafeSetAsFirstSibling(m_NoteJumpFixedDurationSettingsController, false);
+                SafeSetAsFirstSibling(m_NoteJumpStartBeatOffsetDropdown, true);
+                SafeSetAsFirstSibling(m_NoteJumpDurationTypeSettingsDropdown, false);
+                SafeSetAsFirstSibling(m_PlayerHeightSettingsController, false);
             }
             else
             {
-                m_HideNoteSpawnEffectToggle.transform.parent.SetAsFirstSibling();
-                m_ReduceDebrisToggle.transform.parent.SetAsFirstSibling();
-                m_AdvanceHudToggle.transform.parent.SetAsFirstSibling();
-                m_NoTextsAndHudsToggle.transform.parent.SetAsFirstSibling();
-                m_SaberTrailIntensitySettingsController.transform.parent.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_HideNoteSpawnEffectToggle, true);
+                SafeSetAsFirstSibling(m_ReduceDebrisToggle, true);
+                SafeSetAsFirstSibling(m_AdvanceHudToggle, true);
+                SafeSetAsFirstSibling(m_NoTextsAndHudsToggle, true);
+                SafeSetAsFirstSibling(m_SaberTrailIntensitySettingsController, true);
                 if (m_OverrideLightsIntensitySetting != null && m_OverrideLightsIntensitySetting) m_OverrideLightsIntensitySetting.transform.SetAsFirstSibling();
-                m_EnvironmentEffectsFilterExpertPlusPresetDropdown.transform.parent.SetAsFirstSibling();
-                m_EnvironmentEffectsFilterDefaultPresetDropdown.transform.parent.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_EnvironmentEffectsFilterExpertPlusPresetDropdown, true);
+                SafeSetAsFirstSibling(m_EnvironmentEffectsFilterDefaultPresetDropdown, true);
 
-                m_NoteJumpFixedDurationSettingsController.transform.SetAsFirstSibling();
-                m_NoteJumpStartBeatOffsetDropdown.transform.parent.SetAsFirstSibling();
-                m_NoteJumpDurationTypeSettingsDropdown.transform.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_NoteJumpFixedDurationSettingsController, false);
+                SafeSetAsFirstSibling(m_NoteJumpStartBeatOffsetDropdown, true);
+                SafeSetAsFirstSibling(m_NoteJumpDurationTypeSettingsDropdown, false);
 
-                m_AdaptiveSfxToggle.transform.parent.SetAsFirstSibling();
-                m_SfxVolumeSettingsController.transform.parent.SetAsFirstSibling();
-                m_LeftHandedToggle.transform.parent.SetAsFirstSibling();
-                m_PlayerHeightSettingsController.transform.SetAsFirstSibling();
-                m_AutomaticPlayerHeightToggle.transform.parent.SetAsFirstSibling();
+                SafeSetAsFirstSibling(m_AdaptiveSfxToggle, true);
+                SafeSetAsFirstSibling(m_SfxVolumeSettingsController, true);
+                SafeSetAsFirstSibling(m_LeftHandedToggle, true);
+                SafeSetAsFirstSibling(m_PlayerHeightSettingsController, false);
+                SafeSetAsFirstSibling(m_AutomaticPlayerHeightToggle, true);
             }
         }
         /// <summary>

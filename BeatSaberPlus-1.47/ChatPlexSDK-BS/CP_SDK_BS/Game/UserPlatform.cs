@@ -37,15 +37,16 @@ namespace CP_SDK_BS.Game
                 FetchPlatformInfos();
             else
             {
-                var isReady = false;
-                MTMainThreadInvoker.Enqueue(() =>
+                using (var l_Ready = new ManualResetEventSlim(false))
                 {
-                    FetchPlatformInfos();
-                    isReady = true;
-                });
+                    MTMainThreadInvoker.Enqueue(() =>
+                    {
+                        try { FetchPlatformInfos(); }
+                        finally { l_Ready.Set(); }
+                    });
 
-                while (!isReady)
-                    Thread.Sleep(TimeSpan.FromMilliseconds(1));
+                    l_Ready.Wait(2000);
+                }
             }
 
             return m_UserID;
@@ -63,15 +64,16 @@ namespace CP_SDK_BS.Game
                 FetchPlatformInfos();
             else
             {
-                var isReady = false;
-                MTMainThreadInvoker.Enqueue(() =>
+                using (var l_Ready = new ManualResetEventSlim(false))
                 {
-                    FetchPlatformInfos();
-                    isReady = true;
-                });
+                    MTMainThreadInvoker.Enqueue(() =>
+                    {
+                        try { FetchPlatformInfos(); }
+                        finally { l_Ready.Set(); }
+                    });
 
-                while (!isReady)
-                    Thread.Sleep(TimeSpan.FromMilliseconds(1));
+                    l_Ready.Wait(2000);
+                }
             }
 
             return m_UserName;
@@ -97,7 +99,7 @@ namespace CP_SDK_BS.Game
 
                     l_Current.Initialize();
 
-                    if (l_Current.playerId != 0)
+                    if (l_Current.playerId != 0 && l_Current._platform?.user != null)
                     {
                         m_UserID = l_Current.playerId.ToString();
                         m_UserName = l_Current._platform.user.displayName;

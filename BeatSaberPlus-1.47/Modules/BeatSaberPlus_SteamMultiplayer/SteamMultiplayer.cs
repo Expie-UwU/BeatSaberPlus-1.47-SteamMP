@@ -334,6 +334,7 @@ namespace ChatPlexMod_SteamMultiplayer
             }
 
             UI.SteamAvatarCache.Shutdown();
+            Audio.LobbySoundPlayer.Shutdown();
             GitHubUpdateChecker.Shutdown();
 
             DestroyHUD();

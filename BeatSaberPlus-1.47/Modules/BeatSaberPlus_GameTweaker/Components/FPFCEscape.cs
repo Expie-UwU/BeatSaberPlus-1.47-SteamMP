@@ -50,6 +50,23 @@ namespace BeatSaberPlus_GameTweaker.Components
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
 
+        private static LocalizedTextMeshProUGUI GetButtonLocalizedText(UnityEngine.UI.Button p_Button)
+            => p_Button != null && p_Button ? p_Button.GetComponentInChildren<LocalizedTextMeshProUGUI>(true) : null;
+
+        private static TextMeshProUGUI GetButtonText(UnityEngine.UI.Button p_Button)
+            => p_Button != null && p_Button ? p_Button.GetComponentInChildren<TextMeshProUGUI>(true) : null;
+
+        private void SetButtonsLocalizedEnabled(bool p_Enabled)
+        {
+            var l_Back     = GetButtonLocalizedText(m_PauseMenuManager._backButton);
+            var l_Restart  = GetButtonLocalizedText(m_PauseMenuManager._restartButton);
+            var l_Continue = GetButtonLocalizedText(m_PauseMenuManager._continueButton);
+
+            if (l_Back != null)     l_Back.enabled     = p_Enabled;
+            if (l_Restart != null)  l_Restart.enabled  = p_Enabled;
+            if (l_Continue != null) l_Continue.enabled = p_Enabled;
+        }
+
         /// <summary>
         /// Called every frame if the script is enabled.
         /// </summary>
@@ -69,11 +86,7 @@ namespace BeatSaberPlus_GameTweaker.Components
                 /// Restore in case of not FPFC pause
                 if (m_FPFCPause && !m_PauseMenuManager.enabled)
                 {
-                    /// Enable localized
-                    m_PauseMenuManager._backButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-                    m_PauseMenuManager._restartButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-                    m_PauseMenuManager._continueButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-
+                    SetButtonsLocalizedEnabled(true);
                     m_FPFCPause = false;
                 }
 
@@ -109,45 +122,50 @@ namespace BeatSaberPlus_GameTweaker.Components
 
                     if (l_ShouldRestore)
                     {
-                        /// Enable localized
-                        m_PauseMenuManager._backButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-                        m_PauseMenuManager._restartButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-                        m_PauseMenuManager._continueButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = true;
-
+                        SetButtonsLocalizedEnabled(true);
                         m_FPFCPause = false;
                     }
                     else
-                        m_PauseMenuManager._backButton.transform.GetChild(2).GetComponentInChildren<TextMeshProUGUI>().text = m_BackButtonText;
+                    {
+                        var l_BackText = GetButtonText(m_PauseMenuManager._backButton);
+                        if (l_BackText != null)
+                            l_BackText.text = m_BackButtonText;
+                    }
                 }
                 /// Should pause
                 else if (!m_PauseMenuManager.enabled && Input.GetKeyDown(KeyCode.Escape))
                 {
-                    /// Start pause
+                    /// PauseController.Pause() already invokes PauseMenuManager.ShowMenu() in 1.47.0
                     m_PauseController.Pause();
-                    m_PauseMenuManager.ShowMenu();
+                    if (!m_PauseMenuManager.enabled)
+                        return;
 
                     /// Disable localized
-                    m_PauseMenuManager._backButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = false;
-                    m_PauseMenuManager._restartButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = false;
-                    m_PauseMenuManager._continueButton.transform.GetChild(2).GetComponentInChildren<LocalizedTextMeshProUGUI>().enabled = false;
+                    SetButtonsLocalizedEnabled(false);
 
                     /// Get buttons
-                    var l_BackButton     = m_PauseMenuManager._backButton.transform.GetChild(2).GetComponentInChildren<TextMeshProUGUI>();
-                    var l_RestartButton  = m_PauseMenuManager._restartButton.transform.GetChild(2).GetComponentInChildren<TextMeshProUGUI>();
-                    var l_ContinueButton = m_PauseMenuManager._continueButton.transform.GetChild(2).GetComponentInChildren<TextMeshProUGUI>();
+                    var l_BackButton     = GetButtonText(m_PauseMenuManager._backButton);
+                    var l_RestartButton  = GetButtonText(m_PauseMenuManager._restartButton);
+                    var l_ContinueButton = GetButtonText(m_PauseMenuManager._continueButton);
 
-                    /// Enable rich text
-                    l_BackButton.richText       = true;
-                    l_RestartButton.richText    = true;
-                    l_ContinueButton.richText   = true;
+                    if (l_BackButton != null)
+                    {
+                        l_BackButton.richText = true;
+                        l_BackButton.text     = "<color=\"red\"><b>[Key M]</b> <color=#FFFFFFBF>" + l_BackButton.text;
+                        m_BackButtonText      = l_BackButton.text;
+                    }
+                    if (l_RestartButton != null)
+                    {
+                        l_RestartButton.richText = true;
+                        l_RestartButton.text     = "<color=\"red\"><b>[Key R]</b> <color=#FFFFFFBF>" + l_RestartButton.text;
+                    }
+                    if (l_ContinueButton != null)
+                    {
+                        l_ContinueButton.richText = true;
+                        l_ContinueButton.text     = "<color=\"red\"><b>[Key C]</b> <color=#FFFFFFBF>" + l_ContinueButton.text;
+                    }
 
-                    /// Update buttons
-                    l_BackButton.text       = "<color=\"red\"><b>[Key M]</b> <color=#FFFFFFBF>" + l_BackButton.text;
-                    l_RestartButton.text    = "<color=\"red\"><b>[Key R]</b> <color=#FFFFFFBF>" + l_RestartButton.text;
-                    l_ContinueButton.text   = "<color=\"red\"><b>[Key C]</b> <color=#FFFFFFBF>" + l_ContinueButton.text;
-
-                    m_BackButtonText = l_BackButton.text;
-                    m_FPFCPause      = true;
+                    m_FPFCPause = true;
                 }
             }
             catch (System.Exception)

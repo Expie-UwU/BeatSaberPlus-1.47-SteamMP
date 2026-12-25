@@ -14,7 +14,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         ReadyChanged,
         StartRequest,
         ChatMessage,
-        CountdownTick
+        CountdownTick,
+        CountdownGo,
+        CountdownCancel
     }
 
     internal enum EPacketType

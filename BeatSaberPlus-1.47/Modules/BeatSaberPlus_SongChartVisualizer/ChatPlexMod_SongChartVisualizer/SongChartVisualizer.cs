@@ -32,6 +32,7 @@ namespace ChatPlexMod_SongChartVisualizer
         private Transform                           m_RootTransform             = null;
         private CP_SDK.UI.Components.CFloatingPanel m_ChartFloatingPanel        = null;
         private UI.ChartFloatingPanelView           m_ChartFloatingPanelView    = null;
+        private Coroutine                           m_PrepareCoroutine          = null;
 
 #if BEATSABER
         private AudioTimeSyncController m_AudioTimeSyncController = null;
@@ -87,6 +88,12 @@ namespace ChatPlexMod_SongChartVisualizer
         /// </summary>
         protected override void OnDisable()
         {
+            if (m_PrepareCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_PrepareCoroutine);
+                m_PrepareCoroutine = null;
+            }
+
             try
             {
                 if (m_RootTransform == null)
@@ -146,7 +153,14 @@ namespace ChatPlexMod_SongChartVisualizer
             if (p_GenericScene != CP_SDK.EGenericScene.Menu)
                 return;
 
-            m_RootTransform.gameObject.SetActive(false);
+            if (m_PrepareCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_PrepareCoroutine);
+                m_PrepareCoroutine = null;
+            }
+
+            if (m_RootTransform != null && m_RootTransform)
+                m_RootTransform.gameObject.SetActive(false);
         }
 #if BEATSABER
         /// <summary>
@@ -159,8 +173,11 @@ namespace ChatPlexMod_SongChartVisualizer
             if (p_Data.Type == CP_SDK_BS.Game.LevelType.Multiplayer && !SCVConfig.Instance.ShowInMultiplayer)
                 return;
 
+            if (m_PrepareCoroutine != null)
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_PrepareCoroutine);
+
             /// Start the task
-            CP_SDK.Unity.MTCoroutineStarter.Start(PrepareFloatingPanel());
+            m_PrepareCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(PrepareFloatingPanel());
         }
 #else
 #error Missing game implementation
@@ -175,6 +192,9 @@ namespace ChatPlexMod_SongChartVisualizer
         /// <param name="p_Enabled">Is enabled?</param>
         internal void SetPreview(bool p_Enabled)
         {
+            if (m_RootTransform == null || !m_RootTransform || m_ChartFloatingPanel == null || m_ChartFloatingPanelView == null)
+                return;
+
             m_RootTransform.gameObject.SetActive(p_Enabled);
             m_ChartFloatingPanelView.SetPreviewMode(p_Enabled);
 
@@ -285,7 +305,7 @@ namespace ChatPlexMod_SongChartVisualizer
                 yield return l_Waiter;
             }
 
-            m_ChartFloatingPanelView.SetGetSongTimeFunction(() => m_AudioTimeSyncController?.songTime ?? 0f);
+            m_ChartFloatingPanelView.SetGetSongTimeFunction(() => (m_AudioTimeSyncController != null && m_AudioTimeSyncController) ? m_AudioTimeSyncController.songTime : 0f);
 
             var l_RotationFollow = null as Transform;
             if (l_HasRotation)
@@ -318,6 +338,8 @@ namespace ChatPlexMod_SongChartVisualizer
 
             if (!l_RotationFollow && m_RootTransform)
                 m_RootTransform.localRotation = Quaternion.identity;
+
+            m_PrepareCoroutine = null;
         }
         /// <summary>
         /// When the floating panel is moved

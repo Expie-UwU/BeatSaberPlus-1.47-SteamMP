@@ -108,6 +108,20 @@ namespace BeatSaberPlus_GameTweaker
             try {
                 Patches.PSaberClashEffect.SetRemoveClashEffects(!p_ForceDisable && GTConfig.Instance.RemoveSaberClashEffects);
             } catch (System.Exception p_PatchException) { Logger.Instance.Error("[GameTweaker] Error on updating PSaberClashEffect"); Logger.Instance.Error(p_PatchException); }
+            /// Apply debris removal
+            try {
+                if (p_ForceDisable)
+                    Patches.PNoteDebrisSpawner.SetTemp(false);
+                else
+                    Patches.PNoteDebrisSpawner.SetFromConfig();
+            } catch (System.Exception p_PatchException) { Logger.Instance.Error("[GameTweaker] Error on updating PNoteDebrisSpawner"); Logger.Instance.Error(p_PatchException); }
+            /// Apply lights intensity
+            try {
+                if (p_ForceDisable)
+                    Patches.Lights.PLightsPatches.SetTempLightIntensity(1.0f);
+                else
+                    Patches.Lights.PLightsPatches.SetFromConfig();
+            } catch (System.Exception p_PatchException) { Logger.Instance.Error("[GameTweaker] Error on updating PLightsPatches"); Logger.Instance.Error(p_PatchException); }
             /// World particles
             try {
                 UpdateWorldParticles(p_ForceDisable);
