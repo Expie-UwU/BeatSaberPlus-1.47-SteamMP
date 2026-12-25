@@ -195,7 +195,17 @@ namespace ChatPlexMod_SteamMultiplayer
                     CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                     {
                         if (m_Text != null && m_Text.Element != null)
-                            m_Text.SetText($"<size=42%>{l_ModePrefix}  <color=#55CCFF>SPECTATING: <b>{l_SafeName}</b></color>{l_DiffPart} <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=26%><color=#CCCCCC>{l_PresetPart}[Stick L/R or C] Angle  |  {l_SwitchHint}[Hold L-Trigger / Pause] Exit</color></size>");
+                        {
+                            string l_CamLabel = UI.SMLoc.Pick("Cam", "Камера");
+                            string l_AngleHint = UI.SMLoc.Pick("[Stick L/R or C] Angle", "[Стик L/R или C] Ракурс");
+                            string l_SwitchLoc = p_Total > 1 ? UI.SMLoc.Pick("[R-Trigger / Tab] Player  |  ", "[R-Trigger / Tab] Игрок  |  ") : string.Empty;
+                            string l_ExitHint = UI.SMLoc.Pick("[Hold L-Trigger / Pause] Exit", "[Удерж. L-Trigger / Пауза] Выход");
+                            string l_SpecTitle = UI.SMLoc.Pick("SPECTATING", "НАБЛЮДЕНИЕ");
+                            string l_PresetFmt = string.IsNullOrEmpty(p_PresetName)
+                                ? string.Empty
+                                : $"<color=#FFD54F>{l_CamLabel}: {UI.ScoreFormatHelper.EscapeTMP(p_PresetName)}</color>  |  ";
+                            m_Text.SetText($"<size=42%>{l_ModePrefix}  <color=#55CCFF>{l_SpecTitle}: <b>{l_SafeName}</b></color>{l_DiffPart} <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=26%><color=#CCCCCC>{l_PresetFmt}{l_AngleHint}  |  {l_SwitchLoc}{l_ExitHint}</color></size>");
+                        }
                     });
                 }
             }
@@ -323,6 +333,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 Transport = null;
             }
 
+            UI.SteamAvatarCache.Shutdown();
             GitHubUpdateChecker.Shutdown();
 
             DestroyHUD();

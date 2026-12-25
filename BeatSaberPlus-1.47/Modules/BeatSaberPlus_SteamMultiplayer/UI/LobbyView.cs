@@ -4,22 +4,31 @@ using CP_SDK.UI.Data;
 using CP_SDK.XUI;
 using Steamworks;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.UI;
 
 namespace ChatPlexMod_SteamMultiplayer.UI
 {
     /// <summary>
-    /// Center lobby view inside BeatSaberPlus (Multiplayer+ style 3-screen layout).
+    /// Center lobby view with two-state Hub / Active Lobby layout, Hero Song Card, audio preview,
+    /// BeatSaver download progress bar, GitHub update banner, and EN/RU live localization.
     /// </summary>
     internal sealed class LobbyView : CP_SDK.UI.ViewController<LobbyView>
     {
-        private static readonly Color s_ActivePanelBg   = new Color(0.14f, 0.54f, 0.95f, 1.0f);
-        private static readonly Color s_InactivePanelBg = new Color(0.19f, 0.21f, 0.27f, 0.92f);
+        private static readonly Color s_ReadyOnBg    = new Color(0.10f, 0.72f, 0.42f, 1.0f);
+        private static readonly Color s_ReadyOffBg   = new Color(0.18f, 0.21f, 0.28f, 0.95f);
+        private static readonly Color s_StartCyanBg  = new Color(0.08f, 0.58f, 0.96f, 1.0f);
+        private static readonly Color s_StartAmberBg = new Color(0.88f, 0.58f, 0.10f, 1.0f);
+        private static readonly Color s_LeaveBg      = new Color(0.58f, 0.16f, 0.18f, 0.95f);
+        private static readonly Color s_UtilBtnBg    = new Color(0.16f, 0.19f, 0.27f, 0.92f);
+        private static readonly Color s_HeroCardBg   = new Color(0.06f, 0.10f, 0.19f, 0.88f);
+        private static readonly Color s_BannerBg     = new Color(0.45f, 0.26f, 0.04f, 0.92f);
 
         private sealed class FriendLobbyListItem : TextListItem
         {
@@ -46,11 +55,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 {
                     m_Built = true;
                     Templates.ModalRectLayout(
-                        Templates.TitleBar("Friends Lobbies"),
+                        Templates.TitleBar(SMLoc.Pick("Friends Lobbies", "Комнаты друзей")),
 
                         XUIText.Make("Checking Steam friends...")
                             .SetAlign(TextAlignmentOptions.Center)
-                            .SetFontSize(2.9f)
+                            .SetFontSize(2.8f)
                             .SetColor(new Color(0.8f, 0.88f, 0.98f, 0.95f))
                             .Bind(ref m_StatusText),
 
@@ -72,9 +81,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         }),
 
                         XUIHLayout.Make(
-                            XUISecondaryButton.Make("Refresh", OnRefreshClicked).SetFontSize(2.8f).SetWidth(24f).SetHeight(6.0f),
-                            XUIPrimaryButton.Make("Join Lobby", OnJoinClicked).SetFontSize(2.8f).SetWidth(28f).SetHeight(6.0f).Bind(ref m_JoinBtn),
-                            XUISecondaryButton.Make("Close", OnCloseClicked).SetFontSize(2.8f).SetWidth(22f).SetHeight(6.0f)
+                            XUISecondaryButton.Make("Refresh", OnRefreshClicked).SetFontSize(2.7f).SetWidth(24f).SetHeight(5.8f),
+                            XUIPrimaryButton.Make("Join Lobby", OnJoinClicked).SetFontSize(2.7f).SetWidth(28f).SetHeight(5.8f).Bind(ref m_JoinBtn),
+                            XUISecondaryButton.Make("Close", OnCloseClicked).SetFontSize(2.7f).SetWidth(22f).SetHeight(5.8f)
                         )
                         .SetPadding(0)
                         .SetSpacing(2f)
@@ -105,60 +114,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 var l_Entries = l_Lobby != null ? l_Lobby.GetFriendLobbiesSnapshot() : new List<FriendLobbyEntry>();
                 ulong l_PrevId = m_SelectedEntry != null ? m_SelectedEntry.LobbyId.m_SteamID : 0;
 
-                var l_Items = new List<IListItem>(l_Entries.Count);
-                FriendLobbyListItem l_ItemToSelect = null;
-                FriendLobbyEntry l_NewSelected = null;
-
-                for (int l_I = 0; l_I < l_Entries.Count; ++l_I)
-                {
-                    var l_E = l_Entries[l_I];
-                    string l_RawHost = !string.IsNullOrEmpty(l_E.HostName) ? l_E.HostName : (l_E.FriendName ?? "Friend");
-                    if (l_RawHost.Length > 22)
-                        l_RawHost = l_RawHost.Substring(0, 19) + "...";
-                    string l_Host = ScoreFormatHelper.EscapeTMP(l_RawHost);
-
-                    string l_RawSong = string.IsNullOrEmpty(l_E.SongName) ? "No song" : l_E.SongName;
-                    if (l_RawSong.Length > 34)
-                        l_RawSong = l_RawSong.Substring(0, 31) + "...";
-                    string l_Song = ScoreFormatHelper.EscapeTMP(l_RawSong);
-
-                    string l_Label;
-                    if (l_E.IsBsmpLobby)
-                    {
-                        string l_Players = string.IsNullOrEmpty(l_E.PlayersText) ? "?/?" : l_E.PlayersText;
-                        string l_State = string.IsNullOrEmpty(l_E.State) ? "Lobby" : l_E.State;
-                        var l_VerStatus = l_Lobby != null ? l_Lobby.GetFriendLobbyVersionStatus(l_E) : EMemberVersionStatus.Unknown;
-                        string l_VerTag = l_VerStatus == EMemberVersionStatus.Older
-                            ? " <color=#FF5555>[OLD VER]</color>"
-                            : (l_VerStatus == EMemberVersionStatus.Newer
-                                ? " <color=#FFAA33>[NEW VER]</color>"
-                                : (string.IsNullOrEmpty(l_E.ModVersion) ? string.Empty : $" v{ScoreFormatHelper.EscapeTMP(l_E.ModVersion)}"));
-                        l_Label = $"[BSMP] {l_Host} ({l_Players}){l_VerTag} - {l_Song} [{l_State}]";
-                    }
-                    else
-                    {
-                        string l_RawFriend = string.IsNullOrEmpty(l_E.FriendName) ? l_RawHost : l_E.FriendName;
-                        if (l_RawFriend.Length > 22)
-                            l_RawFriend = l_RawFriend.Substring(0, 19) + "...";
-                        string l_Friend = ScoreFormatHelper.EscapeTMP(l_RawFriend);
-                        l_Label = $"[Steam] {l_Friend} - {l_Song}";
-                    }
-
-                    var l_Item = new FriendLobbyListItem(l_E, l_Label);
-                    l_Items.Add(l_Item);
-
-                    if (l_PrevId != 0 && l_E.LobbyId.m_SteamID == l_PrevId)
-                    {
-                        l_ItemToSelect = l_Item;
-                        l_NewSelected = l_E;
-                    }
-                }
-
-                if (l_NewSelected == null && l_Items.Count == 1 && l_Items[0] is FriendLobbyListItem l_Single)
-                {
-                    l_ItemToSelect = l_Single;
-                    l_NewSelected = l_Single.Entry;
-                }
+                BuildFriendLobbyItems(l_Lobby, l_Entries, l_PrevId, out var l_Items, out var l_ItemToSelect, out var l_NewSelected);
 
                 m_SelectedEntry = l_NewSelected;
                 m_List.OnListItemSelected(OnListItemSelected, false);
@@ -167,10 +123,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_List.SetSelectedListItem(l_ItemToSelect, false);
                 m_List.OnListItemSelected(OnListItemSelected, true);
 
-                if (l_Entries.Count == 0)
-                    m_StatusText?.SetText("No Steam friends in Beat Saber lobbies right now.");
-                else
-                    m_StatusText?.SetText($"Found {l_Entries.Count} friend lobby(s). Select a lobby and click Join.");
+                m_StatusText?.SetText(l_Entries.Count == 0
+                    ? SMLoc.Pick("No Steam friends in Beat Saber lobbies right now.", "Сейчас нет друзей в лобби Beat Saber.")
+                    : SMLoc.Pick($"Found {l_Entries.Count} friend lobby(s). Select and click Join.", $"Найдено лобби друзей: {l_Entries.Count}. Выберите и нажмите Войти."));
 
                 m_JoinBtn?.SetInteractable(m_SelectedEntry != null);
             }
@@ -183,7 +138,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             private void OnRefreshClicked()
             {
-                m_StatusText?.SetText("Refreshing friend lobbies...");
+                m_StatusText?.SetText(SMLoc.Pick("Refreshing friend lobbies...", "Обновление списка лобби..."));
                 SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies();
             }
 
@@ -203,34 +158,60 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
-        private XUIHLayout m_UpdateBanner;
-        private XUIText m_UpdateBannerText;
-        private bool m_UpdateBannerDismissed;
+        // Root state containers
+        private XUIVLayout m_HubRoot;
+        private XUIVLayout m_ActiveLobbyRoot;
 
-        private XUIText m_StatusText;
-        private XUIImage m_SongCover;
-        private XUIText m_SongText;
-        private XUIText m_SongSubText;
-        private XUIText m_ModsText;
-        private XUIText m_ChatText;
+        // Hub widgets
+        private XUIText m_HubTitleText;
+        private XUISecondaryButton m_HubAvatarBtn;
+        private XUISecondaryButton m_HubLangBtn;
+        private XUIHLayout m_HubUpdateBanner;
+        private XUIText m_HubUpdateBannerText;
+        private XUISecondaryButton m_HubOpenGhBtn;
+        private XUISecondaryButton m_HubHideBannerBtn;
+        private XUIText m_HubCreateTitle;
+        private XUIText m_HubCreateDesc;
+        private XUIPrimaryButton m_HubCreateBtn;
+        private XUIText m_HubCreateHint;
+        private XUIText m_HubFriendsTitle;
+        private XUISecondaryButton m_HubRefreshFriendsBtn;
+        private XUIVVList m_HubFriendsList;
+        private XUIText m_HubFriendsStatus;
+        private XUIPrimaryButton m_HubJoinSelectedBtn;
+        private FriendLobbyEntry m_HubSelectedEntry;
 
-        private XUIPrimaryButton m_CreateBtn;
-        private XUIPrimaryButton m_JoinFriendBtn;
-        private XUIPrimaryButton m_InviteBtn;
+        // Active Lobby widgets
+        private XUIText m_ActiveHeaderText;
+        private XUISecondaryButton m_InviteBtn;
+        private XUISecondaryButton m_FriendsModalBtn;
+        private XUISecondaryButton m_ActiveAvatarBtn;
+        private XUISecondaryButton m_ActiveLangBtn;
         private XUISecondaryButton m_LeaveBtn;
-        private XUISecondaryButton m_QuickSongsBtn;
-        private XUISecondaryButton m_SettingsBtn;
-        private XUISecondaryButton m_AvatarBtn;
 
+        private XUIHLayout m_ActiveUpdateBanner;
+        private XUIText m_ActiveUpdateBannerText;
+        private XUISecondaryButton m_ActiveOpenGhBtn;
+        private XUISecondaryButton m_ActiveHideBannerBtn;
+
+        private XUIImage m_SongCover;
+        private XUIText m_SongTitleText;
+        private XUIText m_SongMetaText;
+        private XUIText m_SongReqText;
+        private XUIHLayout m_DownloadBarTrack;
+        private XUIHLayout m_DownloadBarFill;
+
+        private XUIPrimaryButton m_SelectSongBtn;
         private XUISecondaryButton m_ModeBtn;
         private XUISecondaryButton m_DiffBtn;
-        private XUIPrimaryButton m_UseSoloSongBtn;
+        private XUISecondaryButton m_PreviewBtn;
         private XUIPrimaryButton m_DownloadBtn;
 
         private XUISecondaryButton m_ReadyBtn;
         private XUIPrimaryButton m_StartBtn;
         private XUIPrimaryButton m_RematchBtn;
 
+        private XUIText m_ChatText;
         private XUISecondaryButton m_PingReadyBtn;
         private XUISecondaryButton m_PingWaitBtn;
         private XUISecondaryButton m_PingGGBtn;
@@ -239,6 +220,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIPrimaryButton m_SendChatBtn;
 
         private FriendsLobbyModal m_FriendsModal;
+        private bool m_UpdateBannerDismissed;
         private string m_LastCoverLevelId;
         private string m_PendingChatText = string.Empty;
         private bool m_IsActivated;
@@ -246,123 +228,398 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private string m_PendingStartRequestSender;
         private string m_PendingStartRequestSong;
 
+        // Audio preview state
+        private SongPreviewPlayer m_SongPreviewPlayer;
+        private Coroutine m_PreviewCoroutine;
+        private string m_PreviewingLevelId;
+
+        private static void BuildFriendLobbyItems(
+            SteamLobbyManager p_Lobby,
+            List<FriendLobbyEntry> p_Entries,
+            ulong p_PrevId,
+            out List<IListItem> p_Items,
+            out FriendLobbyListItem p_ItemToSelect,
+            out FriendLobbyEntry p_NewSelected)
+        {
+            p_Items = new List<IListItem>(p_Entries.Count);
+            p_ItemToSelect = null;
+            p_NewSelected = null;
+
+            for (int l_I = 0; l_I < p_Entries.Count; ++l_I)
+            {
+                var l_E = p_Entries[l_I];
+                string l_RawHost = !string.IsNullOrEmpty(l_E.HostName) ? l_E.HostName : (l_E.FriendName ?? "Friend");
+                if (l_RawHost.Length > 20)
+                    l_RawHost = l_RawHost.Substring(0, 17) + "...";
+                string l_Host = ScoreFormatHelper.EscapeTMP(l_RawHost);
+
+                string l_RawSong = string.IsNullOrEmpty(l_E.SongName) ? SMLoc.Pick("No song", "Нет песни") : l_E.SongName;
+                if (l_RawSong.Length > 30)
+                    l_RawSong = l_RawSong.Substring(0, 27) + "...";
+                string l_Song = ScoreFormatHelper.EscapeTMP(l_RawSong);
+
+                string l_Label;
+                if (l_E.IsBsmpLobby)
+                {
+                    string l_Players = string.IsNullOrEmpty(l_E.PlayersText) ? "?/?" : l_E.PlayersText;
+                    string l_State = string.IsNullOrEmpty(l_E.State) ? "Lobby" : l_E.State;
+                    var l_VerStatus = p_Lobby != null ? p_Lobby.GetFriendLobbyVersionStatus(l_E) : EMemberVersionStatus.Unknown;
+                    string l_VerTag = l_VerStatus == EMemberVersionStatus.Older
+                        ? " <color=#FF5555>[OLD VER]</color>"
+                        : (l_VerStatus == EMemberVersionStatus.Newer
+                            ? " <color=#FFAA33>[NEW VER]</color>"
+                            : (string.IsNullOrEmpty(l_E.ModVersion) ? string.Empty : $" v{ScoreFormatHelper.EscapeTMP(l_E.ModVersion)}"));
+                    l_Label = $"[BSMP] {l_Host} ({l_Players}){l_VerTag} - {l_Song} [{l_State}]";
+                }
+                else
+                {
+                    string l_RawFriend = string.IsNullOrEmpty(l_E.FriendName) ? l_RawHost : l_E.FriendName;
+                    if (l_RawFriend.Length > 20)
+                        l_RawFriend = l_RawFriend.Substring(0, 17) + "...";
+                    l_Label = $"[Steam] {ScoreFormatHelper.EscapeTMP(l_RawFriend)} - {l_Song}";
+                }
+
+                var l_Item = new FriendLobbyListItem(l_E, l_Label);
+                p_Items.Add(l_Item);
+
+                if (p_PrevId != 0 && l_E.LobbyId.m_SteamID == p_PrevId)
+                {
+                    p_ItemToSelect = l_Item;
+                    p_NewSelected = l_E;
+                }
+            }
+
+            if (p_NewSelected == null && p_Items.Count == 1 && p_Items[0] is FriendLobbyListItem l_Single)
+            {
+                p_ItemToSelect = l_Single;
+                p_NewSelected = l_Single.Entry;
+            }
+        }
+
+        private XUIHLayout MakeUpdateBanner(ref XUIHLayout p_Root, ref XUIText p_Text, ref XUISecondaryButton p_OpenBtn, ref XUISecondaryButton p_HideBtn)
+            => XUIHLayout.Make(
+                XUIVLayout.Make(
+                    XUIText.Make("")
+                        .SetAlign(TextAlignmentOptions.MidlineLeft)
+                        .SetFontSize(2.55f)
+                        .SetOverflowMode(TextOverflowModes.Ellipsis)
+                        .SetWrapping(false)
+                        .Bind(ref p_Text)
+                )
+                .SetWidth(102f)
+                .SetPadding(0),
+
+                XUISecondaryButton.Make("Open GitHub", OnOpenUpdateUrlClicked)
+                    .SetFontSize(2.35f)
+                    .SetWidth(20f)
+                    .SetHeight(3.8f)
+                    .Bind(ref p_OpenBtn),
+
+                XUISecondaryButton.Make("Hide", OnHideUpdateBannerClicked)
+                    .SetFontSize(2.35f)
+                    .SetWidth(12f)
+                    .SetHeight(3.8f)
+                    .Bind(ref p_HideBtn)
+            )
+            .SetWidth(140f)
+            .SetHeight(4.4f)
+            .SetPadding(0)
+            .SetSpacing(1.5f)
+            .SetBackground(true, s_BannerBg, true)
+            .Bind(ref p_Root);
+
         protected override sealed void OnViewCreation()
         {
-            Templates.FullRectLayoutMainView(
-                Templates.TitleBar($"Steam Multiplayer v{SteamLobbyManager.LocalModVersion}"),
-
+            var l_HubLayout = XUIVLayout.Make(
+                // Hub top bar
                 XUIHLayout.Make(
                     XUIVLayout.Make(
-                        XUIText.Make("")
+                        XUIText.Make($"<b>Steam Co-op Hub</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
-                            .SetFontSize(2.65f)
-                            .SetOverflowMode(TextOverflowModes.Ellipsis)
-                            .SetWrapping(false)
-                            .Bind(ref m_UpdateBannerText)
+                            .SetFontSize(4.1f)
+                            .Bind(ref m_HubTitleText)
                     )
-                    .SetWidth(100f)
+                    .SetWidth(98f)
                     .SetPadding(0),
 
-                    XUISecondaryButton.Make("Open GitHub", OnOpenUpdateUrlClicked)
-                        .SetFontSize(2.45f)
-                        .SetWidth(20f)
-                        .SetHeight(4.0f),
+                    XUISecondaryButton.Make("Avatar", OnAvatarClicked)
+                        .SetFontSize(2.8f)
+                        .SetWidth(18f)
+                        .SetHeight(5.8f)
+                        .SetBackgroundColor(s_UtilBtnBg)
+                        .Bind(ref m_HubAvatarBtn),
 
-                    XUISecondaryButton.Make("Hide", OnHideUpdateBannerClicked)
-                        .SetFontSize(2.45f)
-                        .SetWidth(12f)
-                        .SetHeight(4.0f)
+                    XUISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage())
+                        .SetFontSize(2.8f)
+                        .SetWidth(14f)
+                        .SetHeight(5.8f)
+                        .SetBackgroundColor(s_UtilBtnBg)
+                        .Bind(ref m_HubLangBtn)
+                )
+                .SetWidth(136f)
+                .SetPadding(1)
+                .SetSpacing(1.8f)
+                .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.88f), true),
+
+                MakeUpdateBanner(ref m_HubUpdateBanner, ref m_HubUpdateBannerText, ref m_HubOpenGhBtn, ref m_HubHideBannerBtn),
+
+                // Two-column Hub content
+                XUIHLayout.Make(
+                    // Left: Create Lobby Hero Card
+                    XUIVLayout.Make(
+                        XUIText.Make("Host a Match")
+                            .SetAlign(TextAlignmentOptions.Center)
+                            .SetFontSize(4.6f)
+                            .Bind(ref m_HubCreateTitle),
+
+                        XUIText.Make("Create a Steam Friends-Only room (up to 16 players) with zero-lag P2P sync.")
+                            .SetAlign(TextAlignmentOptions.Center)
+                            .SetFontSize(3.05f)
+                            .SetColor(new Color(0.84f, 0.90f, 0.98f, 0.94f))
+                            .Bind(ref m_HubCreateDesc),
+
+                        XUIPrimaryButton.Make("Create Lobby", OnCreateLobbyClicked)
+                            .SetFontSize(3.6f)
+                            .SetWidth(39f)
+                            .SetHeight(10.5f)
+                            .SetBackgroundColor(s_StartCyanBg)
+                            .Bind(ref m_HubCreateBtn),
+
+                        XUIText.Make("Invite friends via Steam Overlay or copy join link inside the lobby.")
+                            .SetAlign(TextAlignmentOptions.Center)
+                            .SetFontSize(2.65f)
+                            .SetColor(new Color(0.76f, 0.84f, 0.94f, 0.88f))
+                            .Bind(ref m_HubCreateHint)
+                    )
+                    .SetWidth(48f)
+                    .SetHeight(50f)
+                    .SetPadding(3)
+                    .SetSpacing(2.6f)
+                    .SetBackground(true, new Color(0.07f, 0.18f, 0.34f, 0.88f), true),
+
+                    // Right: Embedded Live Friends Lobbies Browser
+                    XUIVLayout.Make(
+                        XUIHLayout.Make(
+                            XUIVLayout.Make(
+                                XUIText.Make("Friends Lobbies")
+                                    .SetAlign(TextAlignmentOptions.MidlineLeft)
+                                    .SetFontSize(3.2f)
+                                    .Bind(ref m_HubFriendsTitle)
+                            )
+                            .SetWidth(64f)
+                            .SetPadding(0),
+
+                            XUISecondaryButton.Make("Refresh", () => SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies())
+                                .SetFontSize(2.5f)
+                                .SetWidth(19f)
+                                .SetHeight(4.8f)
+                                .Bind(ref m_HubRefreshFriendsBtn)
+                        )
+                        .SetWidth(86f)
+                        .SetPadding(0)
+                        .SetSpacing(1.5f),
+
+                        XUIHLayout.Make(
+                            XUIVVList.Make()
+                                .SetListCellPrefab(ListCellPrefabs<TextListCell>.Get())
+                                .OnListItemSelected(OnHubFriendLobbySelected)
+                                .Bind(ref m_HubFriendsList)
+                        )
+                        .SetWidth(86f)
+                        .SetHeight(30f)
+                        .SetSpacing(0)
+                        .SetPadding(0)
+                        .SetBackground(true, UISystem.ListBGColor)
+                        .OnReady(x =>
+                        {
+                            x.CSizeFitter.horizontalFit = x.CSizeFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+                            x.HOrVLayoutGroup.childForceExpandWidth = true;
+                            x.HOrVLayoutGroup.childForceExpandHeight = true;
+                        }),
+
+                        XUIHLayout.Make(
+                            XUIVLayout.Make(
+                                XUIText.Make("Checking Steam friends...")
+                                    .SetAlign(TextAlignmentOptions.MidlineLeft)
+                                    .SetFontSize(2.45f)
+                                    .SetOverflowMode(TextOverflowModes.Ellipsis)
+                                    .SetWrapping(false)
+                                    .Bind(ref m_HubFriendsStatus)
+                            )
+                            .SetWidth(54f)
+                            .SetPadding(0),
+
+                            XUIPrimaryButton.Make("Join Lobby", OnHubJoinSelectedClicked)
+                                .SetFontSize(2.7f)
+                                .SetWidth(28f)
+                                .SetHeight(5.8f)
+                                .Bind(ref m_HubJoinSelectedBtn)
+                        )
+                        .SetWidth(86f)
+                        .SetPadding(0)
+                        .SetSpacing(2f)
+                    )
+                    .SetWidth(90f)
+                    .SetHeight(48f)
+                    .SetPadding(2)
+                    .SetSpacing(1.6f)
+                    .SetBackground(true, s_HeroCardBg, true)
+                )
+                .SetWidth(140f)
+                .SetPadding(0)
+                .SetSpacing(2f)
+            )
+            .SetWidth(142f)
+            .SetPadding(0)
+            .SetSpacing(1.5f)
+            .Bind(ref m_HubRoot);
+
+            var l_ActiveLayout = XUIVLayout.Make(
+                // Compact top utility bar
+                XUIHLayout.Make(
+                    XUIVLayout.Make(
+                        XUIText.Make($"SteamMP v{SteamLobbyManager.LocalModVersion}")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(3.05f)
+                            .SetOverflowMode(TextOverflowModes.Ellipsis)
+                            .SetWrapping(false)
+                            .Bind(ref m_ActiveHeaderText)
+                    )
+                    .SetWidth(58f)
+                    .SetPadding(0),
+
+                    XUISecondaryButton.Make("Invite", OnInviteClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_InviteBtn),
+                    XUISecondaryButton.Make("Friends", OnJoinFriendClicked).SetFontSize(2.55f).SetWidth(17.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_FriendsModalBtn),
+                    XUISecondaryButton.Make("Avatar", OnAvatarClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveAvatarBtn),
+                    XUISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage()).SetFontSize(2.55f).SetWidth(10.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveLangBtn),
+                    XUISecondaryButton.Make("Leave", OnLeaveClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_LeaveBg).Bind(ref m_LeaveBtn)
                 )
                 .SetWidth(138f)
-                .SetHeight(4.6f)
-                .SetPadding(0)
-                .SetSpacing(1.5f)
-                .SetBackground(true, new Color(0.42f, 0.25f, 0.04f, 0.88f), true)
-                .Bind(ref m_UpdateBanner),
+                .SetHeight(6.4f)
+                .SetPadding(1)
+                .SetSpacing(1.2f)
+                .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.88f), true),
 
-                XUIText.Make("Status: Initializing...")
-                    .SetAlign(TextAlignmentOptions.Center)
-                    .SetFontSize(3.2f)
-                    .Bind(ref m_StatusText),
+                MakeUpdateBanner(ref m_ActiveUpdateBanner, ref m_ActiveUpdateBannerText, ref m_ActiveOpenGhBtn, ref m_ActiveHideBannerBtn),
 
-                XUIHLayout.Make(
-                    XUIPrimaryButton.Make("Create Lobby", OnCreateLobbyClicked).SetFontSize(2.55f).SetWidth(22f).SetHeight(6.0f).Bind(ref m_CreateBtn),
-                    XUIPrimaryButton.Make("Join Friend", OnJoinFriendClicked).SetFontSize(2.55f).SetWidth(26f).SetHeight(6.0f).Bind(ref m_JoinFriendBtn),
-                    XUIPrimaryButton.Make("Invite", OnInviteClicked).SetFontSize(2.55f).SetWidth(16f).SetHeight(6.0f).Bind(ref m_InviteBtn),
-                    XUISecondaryButton.Make("Leave", OnLeaveClicked).SetFontSize(2.55f).SetWidth(15f).SetHeight(6.0f).Bind(ref m_LeaveBtn),
-                    XUISecondaryButton.Make("Quick Songs", OnQuickSongsClicked).SetFontSize(2.55f).SetWidth(21f).SetHeight(6.0f).Bind(ref m_QuickSongsBtn),
-                    XUISecondaryButton.Make("Settings", OnSettingsClicked).SetFontSize(2.55f).SetWidth(18f).SetHeight(6.0f).Bind(ref m_SettingsBtn),
-                    XUISecondaryButton.Make("Avatar", OnAvatarClicked).SetFontSize(2.55f).SetWidth(16f).SetHeight(6.0f).Bind(ref m_AvatarBtn)
-                ).SetPadding(0).SetSpacing(1.2f),
-
+                // Hero Song Card
                 XUIHLayout.Make(
                     XUIImage.Make(CP_SDK_BS.Game.Levels.GetDefaultPackCover())
-                        .SetWidth(12f)
-                        .SetHeight(12f)
+                        .SetWidth(20f)
+                        .SetHeight(20f)
                         .Bind(ref m_SongCover),
 
                     XUIVLayout.Make(
-                        XUIText.Make("Song: Click 'Select Song' to pick a map")
-                            .SetAlign(TextAlignmentOptions.Left)
-                            .SetFontSize(3.3f)
-                            .Bind(ref m_SongText),
-                        XUIText.Make("Choose any Beat Saber track via SOLO or Quick Songs")
-                            .SetAlign(TextAlignmentOptions.Left)
-                            .SetFontSize(2.65f)
-                            .SetColor(new Color(0.8f, 0.85f, 0.95f, 0.9f))
-                            .Bind(ref m_SongSubText)
+                        XUIText.Make("<b>No song selected</b>")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(3.9f)
+                            .SetOverflowMode(TextOverflowModes.Ellipsis)
+                            .SetWrapping(false)
+                            .Bind(ref m_SongTitleText),
+
+                        XUIText.Make("Pick a song via Select Song or Quick Songs tab")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(2.8f)
+                            .SetColor(new Color(0.84f, 0.90f, 0.98f, 0.95f))
+                            .SetOverflowMode(TextOverflowModes.Ellipsis)
+                            .SetWrapping(false)
+                            .Bind(ref m_SongMetaText),
+
+                        XUIText.Make("")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(2.6f)
+                            .SetColor(new Color(1f, 0.38f, 0.38f, 1f))
+                            .Bind(ref m_SongReqText),
+
+                        // BeatSaver horizontal progress bar
+                        XUIHLayout.Make(
+                            XUIHLayout.Make()
+                                .SetWidth(108f)
+                                .SetHeight(1.8f)
+                                .SetPadding(0)
+                                .SetBackground(true, new Color(0.14f, 0.72f, 1.0f, 1.0f), false)
+                                .SetBackgroundFillMethod(Image.FillMethod.Horizontal)
+                                .SetBackgroundFillAmount(0f)
+                                .Bind(ref m_DownloadBarFill)
+                        )
+                        .SetWidth(108f)
+                        .SetHeight(1.8f)
+                        .SetPadding(0)
+                        .SetBackground(true, new Color(0.14f, 0.18f, 0.28f, 0.95f), false)
+                        .Bind(ref m_DownloadBarTrack),
+
+                        XUIHLayout.Make(
+                            XUIPrimaryButton.Make("Select Song", OnPickInSoloClicked).SetFontSize(2.65f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_SelectSongBtn),
+                            XUISecondaryButton.Make("Mode", OnCycleModeClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_ModeBtn),
+                            XUISecondaryButton.Make("Diff", OnCycleDifficultyClicked).SetFontSize(2.6f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_DiffBtn),
+                            XUISecondaryButton.Make("Preview", OnPreviewClicked).SetFontSize(2.6f).SetWidth(16.5f).SetHeight(5.6f).Bind(ref m_PreviewBtn),
+                            XUIPrimaryButton.Make("Download", OnDownloadMapClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_DownloadBtn)
+                        )
+                        .SetWidth(110f)
+                        .SetPadding(0)
+                        .SetSpacing(1.2f)
                     )
-                    .SetWidth(108f)
+                    .SetWidth(112f)
                     .SetPadding(0)
-                    .SetSpacing(0.5f)
+                    .SetSpacing(0.9f)
                 )
+                .SetWidth(138f)
+                .SetPadding(2)
                 .SetSpacing(2.5f)
-                .SetPadding(1)
-                .SetBackground(true, new Color(0.08f, 0.10f, 0.16f, 0.7f), true),
+                .SetBackground(true, s_HeroCardBg, true),
 
+                // Primary CTA row
                 XUIHLayout.Make(
-                    XUISecondaryButton.Make("Mode: Standard", OnCycleModeClicked).SetHeight(6.0f).Bind(ref m_ModeBtn),
-                    XUISecondaryButton.Make("Diff: Normal", OnCycleDifficultyClicked).SetHeight(6.0f).Bind(ref m_DiffBtn),
-                    XUIPrimaryButton.Make("Select Song", OnPickInSoloClicked).SetHeight(6.0f).Bind(ref m_UseSoloSongBtn),
-                    XUIPrimaryButton.Make("Download Map", OnDownloadMapClicked).SetHeight(6.0f).Bind(ref m_DownloadBtn)
-                ).SetPadding(0).SetSpacing(1.5f),
+                    XUISecondaryButton.Make("READY", OnToggleReadyClicked).SetFontSize(3.4f).SetWidth(54f).SetHeight(7.2f).SetBackgroundColor(s_ReadyOffBg).Bind(ref m_ReadyBtn),
+                    XUIPrimaryButton.Make("START MATCH", OnStartMatchClicked).SetFontSize(3.4f).SetWidth(58f).SetHeight(7.2f).SetBackgroundColor(s_StartCyanBg).Bind(ref m_StartBtn),
+                    XUIPrimaryButton.Make("Rematch", OnRematchClicked).SetFontSize(2.9f).SetWidth(22f).SetHeight(7.2f).Bind(ref m_RematchBtn)
+                )
+                .SetWidth(138f)
+                .SetPadding(0)
+                .SetSpacing(2f),
 
-                XUIText.Make("Modifiers: None (100%)")
-                    .SetAlign(TextAlignmentOptions.Center)
-                    .SetFontSize(2.9f)
-                    .SetColor(new Color(0.75f, 0.9f, 1.0f, 0.95f))
-                    .Bind(ref m_ModsText),
-
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("Toggle Ready", OnToggleReadyClicked).SetHeight(6.2f).Bind(ref m_ReadyBtn),
-                    XUIPrimaryButton.Make("Start Match", OnStartMatchClicked).SetHeight(6.2f).Bind(ref m_StartBtn),
-                    XUIPrimaryButton.Make("Rematch", OnRematchClicked).SetHeight(6.2f).Bind(ref m_RematchBtn)
-                ).SetPadding(0).SetSpacing(2f),
-
-                Templates.ScrollableInfos(11.5f,
-                    XUIText.Make("Create a lobby and invite your friend via Steam!")
+                // Compact chat & quick pings
+                Templates.ScrollableInfos(11.0f,
+                    XUIText.Make("")
                         .SetAlign(TextAlignmentOptions.TopLeft)
-                        .SetFontSize(2.95f)
+                        .SetFontSize(2.9f)
                         .Bind(ref m_ChatText)
                 ),
 
                 XUIHLayout.Make(
-                    XUISecondaryButton.Make("Ready?", () => SendQuickPing("Ready?")).SetFontSize(2.6f).SetWidth(16f).SetHeight(5.2f).Bind(ref m_PingReadyBtn),
-                    XUISecondaryButton.Make("Wait",   () => SendQuickPing("Wait")).SetFontSize(2.6f).SetWidth(13f).SetHeight(5.2f).Bind(ref m_PingWaitBtn),
-                    XUISecondaryButton.Make("GG",     () => SendQuickPing("GG")).SetFontSize(2.6f).SetWidth(11f).SetHeight(5.2f).Bind(ref m_PingGGBtn),
-                    XUISecondaryButton.Make("Nice!",  () => SendQuickPing("Nice!")).SetFontSize(2.6f).SetWidth(14f).SetHeight(5.2f).Bind(ref m_PingNiceBtn),
+                    XUISecondaryButton.Make("Ready?", () => SendQuickPing("Ready?")).SetFontSize(2.55f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_PingReadyBtn),
+                    XUISecondaryButton.Make("Wait",   () => SendQuickPing("Wait")).SetFontSize(2.55f).SetWidth(12f).SetHeight(5.0f).Bind(ref m_PingWaitBtn),
+                    XUISecondaryButton.Make("GG",     () => SendQuickPing("GG")).SetFontSize(2.55f).SetWidth(10f).SetHeight(5.0f).Bind(ref m_PingGGBtn),
+                    XUISecondaryButton.Make("Nice!",  () => SendQuickPing("Nice!")).SetFontSize(2.55f).SetWidth(13f).SetHeight(5.0f).Bind(ref m_PingNiceBtn),
                     XUITextInput.Make("Type chat message...")
                         .OnValueChanged(OnChatInputChanged)
                         .Bind(ref m_ChatInput),
-                    XUIPrimaryButton.Make("Send", OnSendChatClicked).SetFontSize(2.7f).SetWidth(16f).SetHeight(5.2f).Bind(ref m_SendChatBtn)
-                ).SetPadding(0).SetSpacing(1.2f)
+                    XUIPrimaryButton.Make("Send", OnSendChatClicked).SetFontSize(2.65f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_SendChatBtn)
+                )
+                .SetWidth(138f)
+                .SetPadding(0)
+                .SetSpacing(1.2f)
             )
-            .SetSpacing(1.0f)
+            .SetWidth(140f)
+            .SetPadding(0)
+            .SetSpacing(1.1f)
+            .Bind(ref m_ActiveLobbyRoot);
+
+            Templates.FullRectLayoutMainView(
+                l_HubLayout,
+                l_ActiveLayout
+            )
+            .SetSpacing(0)
             .SetPadding(1)
-            .SetBackground(true, null, true)
+            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
             .BuildUI(transform);
 
-            m_UpdateBanner?.SetActive(false);
+            m_HubUpdateBanner?.SetActive(false);
+            m_ActiveUpdateBanner?.SetActive(false);
+            m_DownloadBarTrack?.SetActive(false);
+            m_SongReqText?.SetActive(false);
+
+            SMLoc.OnLanguageChanged += OnLanguageChanged;
             RefreshUI();
         }
 
@@ -377,7 +634,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             GitHubUpdateChecker.OnUpdateStatusChanged += OnUpdateStatusChanged;
             GitHubUpdateChecker.CheckForUpdatesIfNeeded();
             SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies();
-            RefreshUpdateBanner();
             RefreshUI();
             SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
 
@@ -397,6 +653,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewDeactivation()
         {
             m_IsActivated = false;
+            StopSongPreview();
             GitHubUpdateChecker.OnUpdateStatusChanged -= OnUpdateStatusChanged;
             UnsubscribeLobbyEvents();
             CloseAllModals();
@@ -408,51 +665,20 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         protected override sealed void OnViewDestruction()
         {
+            StopSongPreview();
+            SMLoc.OnLanguageChanged -= OnLanguageChanged;
             GitHubUpdateChecker.OnUpdateStatusChanged -= OnUpdateStatusChanged;
             UnsubscribeLobbyEvents();
         }
 
-        private void OnUpdateStatusChanged()
+        private void OnLanguageChanged()
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
-                RefreshUpdateBanner();
-                RefreshChat();
+                RefreshUI();
+                if (m_FriendsModal != null && m_FriendsModal.gameObject.activeSelf)
+                    m_FriendsModal.RefreshList();
             });
-        }
-
-        private void RefreshUpdateBanner()
-        {
-            if (m_UpdateBanner == null || m_UpdateBanner.Element == null)
-                return;
-
-            bool l_Show = GitHubUpdateChecker.IsUpdateAvailable && !m_UpdateBannerDismissed;
-            m_UpdateBanner.SetActive(l_Show);
-            if (l_Show && m_UpdateBannerText != null && m_UpdateBannerText.Element != null)
-            {
-                m_UpdateBannerText.SetText($"<color=#FFD54F><b>[!] Update available: {ScoreFormatHelper.EscapeTMP(GitHubUpdateChecker.LatestVersionTag)}</b></color> (current: v{SteamLobbyManager.LocalModVersion})");
-            }
-        }
-
-        private void OnOpenUpdateUrlClicked()
-        {
-            string l_Url = GitHubUpdateChecker.ReleaseUrl;
-            if (string.IsNullOrEmpty(l_Url))
-                l_Url = GitHubUpdateChecker.DefaultReleasePageUrl;
-
-            SteamLobbyManager.SetClipboardText(l_Url);
-            try { Application.OpenURL(l_Url); } catch { }
-
-            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
-            l_Lobby?.SetStatusMessage("Opened GitHub release URL (also copied to clipboard).");
-
-            RefreshUI();
-        }
-
-        private void OnHideUpdateBannerClicked()
-        {
-            m_UpdateBannerDismissed = true;
-            m_UpdateBanner?.SetActive(false);
         }
 
         private void SubscribeLobbyEvents()
@@ -480,24 +706,125 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
+        private void OnUpdateStatusChanged()
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                RefreshUpdateBanners();
+                RefreshChat();
+            });
+        }
+
         private void OnFriendLobbiesChanged()
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
+                RefreshHubFriendsList();
                 UpdateFriendLobbyBadge();
                 if (m_FriendsModal != null && m_FriendsModal.gameObject.activeSelf)
                     m_FriendsModal.RefreshList();
             });
         }
 
+        private void RefreshHubFriendsList()
+        {
+            if (m_HubFriendsList == null || m_HubFriendsList.Element == null)
+                return;
+
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            var l_Entries = l_Lobby != null ? l_Lobby.GetFriendLobbiesSnapshot() : new List<FriendLobbyEntry>();
+            ulong l_PrevId = m_HubSelectedEntry != null ? m_HubSelectedEntry.LobbyId.m_SteamID : 0;
+
+            BuildFriendLobbyItems(l_Lobby, l_Entries, l_PrevId, out var l_Items, out var l_ItemToSelect, out var l_NewSelected);
+            m_HubSelectedEntry = l_NewSelected;
+
+            m_HubFriendsList.OnListItemSelected(OnHubFriendLobbySelected, false);
+            m_HubFriendsList.SetListItems(l_Items);
+            if (l_ItemToSelect != null)
+                m_HubFriendsList.SetSelectedListItem(l_ItemToSelect, false);
+            m_HubFriendsList.OnListItemSelected(OnHubFriendLobbySelected, true);
+
+            m_HubFriendsTitle?.SetText($"{SMLoc.Pick("Friends Lobbies", "Комнаты друзей")} ({l_Entries.Count})");
+            m_HubFriendsStatus?.SetText(l_Entries.Count == 0
+                ? SMLoc.Pick("No Steam friends in lobbies right now.", "Нет друзей в открытых лобби.")
+                : SMLoc.Pick($"Found {l_Entries.Count} lobby(s). Select and click Join.", $"Найдено комнат: {l_Entries.Count}."));
+            m_HubJoinSelectedBtn?.SetInteractable(m_HubSelectedEntry != null);
+        }
+
+        private void OnHubFriendLobbySelected(IListItem p_Item)
+        {
+            m_HubSelectedEntry = (p_Item as FriendLobbyListItem)?.Entry;
+            m_HubJoinSelectedBtn?.SetInteractable(m_HubSelectedEntry != null);
+        }
+
+        private void OnHubJoinSelectedClicked()
+        {
+            if (m_HubSelectedEntry == null || !m_HubSelectedEntry.LobbyId.IsValid())
+                return;
+
+            SteamMultiplayer.Instance?.LobbyManager?.JoinLobby(m_HubSelectedEntry.LobbyId);
+        }
+
+        private void RefreshUpdateBanners()
+        {
+            bool l_Show = GitHubUpdateChecker.IsUpdateAvailable && !m_UpdateBannerDismissed;
+            string l_Text = l_Show
+                ? $"<color=#FFD54F><b>[!] {SMLoc.Pick("Update available", "Доступно обновление")}: {ScoreFormatHelper.EscapeTMP(GitHubUpdateChecker.LatestVersionTag)}</b></color> ({SMLoc.Pick("current", "текущая")}: v{SteamLobbyManager.LocalModVersion})"
+                : string.Empty;
+
+            if (m_HubUpdateBanner != null && m_HubUpdateBanner.Element != null)
+            {
+                m_HubUpdateBanner.SetActive(l_Show);
+                if (l_Show)
+                {
+                    m_HubUpdateBannerText?.SetText(l_Text);
+                    m_HubOpenGhBtn?.SetText(SMLoc.Pick("Open GitHub", "GitHub"));
+                    m_HubHideBannerBtn?.SetText(SMLoc.Pick("Hide", "Скрыть"));
+                }
+            }
+
+            if (m_ActiveUpdateBanner != null && m_ActiveUpdateBanner.Element != null)
+            {
+                m_ActiveUpdateBanner.SetActive(l_Show);
+                if (l_Show)
+                {
+                    m_ActiveUpdateBannerText?.SetText(l_Text);
+                    m_ActiveOpenGhBtn?.SetText(SMLoc.Pick("Open GitHub", "GitHub"));
+                    m_ActiveHideBannerBtn?.SetText(SMLoc.Pick("Hide", "Скрыть"));
+                }
+            }
+        }
+
+        private void OnOpenUpdateUrlClicked()
+        {
+            string l_Url = GitHubUpdateChecker.ReleaseUrl;
+            if (string.IsNullOrEmpty(l_Url))
+                l_Url = GitHubUpdateChecker.DefaultReleasePageUrl;
+
+            SteamLobbyManager.SetClipboardText(l_Url);
+            try { Application.OpenURL(l_Url); } catch { }
+
+            SteamMultiplayer.Instance?.LobbyManager?.SetStatusMessage(
+                SMLoc.Pick("Opened GitHub release URL (copied to clipboard).", "Открыт релиз на GitHub (ссылка скопирована)."));
+            RefreshUI();
+        }
+
+        private void OnHideUpdateBannerClicked()
+        {
+            m_UpdateBannerDismissed = true;
+            m_HubUpdateBanner?.SetActive(false);
+            m_ActiveUpdateBanner?.SetActive(false);
+        }
+
         private void UpdateFriendLobbyBadge()
         {
-            if (m_JoinFriendBtn == null || m_JoinFriendBtn.Element == null)
+            if (m_FriendsModalBtn == null || m_FriendsModalBtn.Element == null)
                 return;
 
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
             int l_Count = l_Lobby != null ? l_Lobby.GetFriendLobbiesSnapshot().Count : 0;
-            m_JoinFriendBtn.SetText(l_Count > 0 ? $"Join Friend ({l_Count})" : "Join Friend");
+            string l_Base = SMLoc.Pick("Friends", "Друзья");
+            m_FriendsModalBtn.SetText(l_Count > 0 ? $"{l_Base} ({l_Count})" : l_Base);
         }
 
         internal void QueueStartRequestModal(string p_SenderName, string p_SongName)
@@ -514,9 +841,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         }
 
         internal void ShowStartRequestModal(string p_SenderName, string p_SongName)
-        {
-            QueueStartRequestModal(p_SenderName, p_SongName);
-        }
+            => QueueStartRequestModal(p_SenderName, p_SongName);
 
         private void ShowStartRequestModalImmediate(string p_SenderName, string p_SongName)
         {
@@ -527,7 +852,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             string l_SafeSender = ScoreFormatHelper.EscapeTMP(p_SenderName);
             string l_SafeSong = ScoreFormatHelper.EscapeTMP(p_SongName);
             ShowConfirmationModal(
-                $"{l_SafeSender} wants to start:\n<b>{l_SafeSong}</b>\n\nStart 3s match countdown?",
+                SMLoc.Pick(
+                    $"{l_SafeSender} wants to start:\n<b>{l_SafeSong}</b>\n\nStart 3s match countdown?",
+                    $"{l_SafeSender} предлагает начать:\n<b>{l_SafeSong}</b>\n\nЗапустить отсчёт 3 с?"),
                 p_Confirmed =>
                 {
                     if (p_Confirmed)
@@ -545,24 +872,17 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
                 if (l_Lobby == null || !l_Lobby.IsInLobby)
-                {
-                    var l_SB = new StringBuilder();
-                    l_SB.AppendLine("1. Click 'Create Lobby' or 'Join Friend' (or accept a Steam invite).");
-                    l_SB.AppendLine("2. Pick a map via 'Select Song' (Solo) or 'Quick Songs' on the left panel.");
-                    l_SB.AppendLine("3. Configure Modifiers, Free Diff, or Settings on the left panel.");
-                    m_ChatText.SetText(l_SB.ToString());
                     return;
-                }
 
                 var l_Lines = l_Lobby.GetChatLogSnapshot();
                 if (l_Lines.Count == 0)
                 {
-                    m_ChatText.SetText("<color=#AAAAAA>Lobby chat & event feed - use quick pings or type a message below.</color>");
+                    m_ChatText.SetText($"<color=#AAAAAA>{SMLoc.Pick("Lobby chat ready. Use quick pings or type a message below.", "Чат лобби готов. Используйте быстрые пинги или введите сообщение.")}</color>");
                     return;
                 }
 
                 var l_ChatSB = new StringBuilder();
-                int l_Start = Math.Max(0, l_Lines.Count - 20);
+                int l_Start = Math.Max(0, l_Lines.Count - 16);
                 for (int l_I = l_Start; l_I < l_Lines.Count; ++l_I)
                     l_ChatSB.AppendLine(ScoreFormatHelper.EscapeTMP(l_Lines[l_I]));
 
@@ -574,7 +894,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
             {
-                if (m_StatusText == null || m_StatusText.Element == null)
+                if (m_HubRoot == null || m_ActiveLobbyRoot == null)
                     return;
 
                 var l_Mod = SteamMultiplayer.Instance;
@@ -583,66 +903,98 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     return;
 
                 bool l_InLobby = l_Lobby.IsInLobby;
+                m_HubRoot.SetActive(!l_InLobby);
+                m_ActiveLobbyRoot.SetActive(l_InLobby);
+
+                RefreshUpdateBanners();
+
+                if (!l_InLobby)
+                {
+                    m_HubTitleText?.SetText($"<b>{SMLoc.Pick("Steam Co-op Hub", "Steam Co-op Хаб")}</b>  <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>");
+                    m_HubAvatarBtn?.SetText(SMLoc.Pick("Avatar", "Аватар"));
+                    m_HubLangBtn?.SetText(SMLoc.Code);
+                    m_HubCreateTitle?.SetText(SMLoc.Pick("Host a Match", "Создать комнату"));
+                    m_HubCreateDesc?.SetText(SMLoc.Pick(
+                        "Create a Steam Friends-Only room (up to 16 players) with direct P2P sync.",
+                        "Комната Steam Friends-Only (до 16 игроков) с прямой P2P-синхронизацией."));
+                    m_HubCreateBtn?.SetText(SMLoc.Pick("Create Lobby", "Создать лобби"));
+                    m_HubCreateHint?.SetText(SMLoc.Pick(
+                        "Invite friends via Steam Overlay or copy join link inside the lobby.",
+                        "Приглашайте друзей через Steam или ссылку прямо из лобби."));
+                    m_HubRefreshFriendsBtn?.SetText(SMLoc.Pick("Refresh", "Обновить"));
+                    m_HubJoinSelectedBtn?.SetText(SMLoc.Pick("Join Lobby", "Войти"));
+                    RefreshHubFriendsList();
+                    return;
+                }
+
                 bool l_IsHost = l_Lobby.IsHost;
                 bool l_HasSong = !string.IsNullOrEmpty(l_Lobby.SelectedSong.LevelId);
-                bool l_CanSelectSong = l_InLobby && (l_IsHost || SMConfig.Instance.AllowClientSongSelect);
-                bool l_FreeDiff = l_InLobby && l_Lobby.FreeDifficulty;
-                var l_Mods = l_Lobby.Modifiers;
+                bool l_CanSelectSong = l_IsHost || SMConfig.Instance.AllowClientSongSelect;
+                bool l_FreeDiff = l_Lobby.FreeDifficulty;
+                var l_Members = l_Lobby.GetMembersSnapshot();
+                bool l_AnyInGame = l_Members.Any(m => m.InGame);
+                bool l_AllReady = l_Members.Count > 0 && l_Members.All(m => m.IsReady && m.HasSong);
 
-                RefreshUpdateBanner();
+                string l_Pill;
+                if (l_Lobby.IsCountingDown)
+                    l_Pill = $"<color=#FFD54F>[{SMLoc.Pick("START", "СТАРТ")} {l_Lobby.CountdownSecondsLeft}]</color>";
+                else if (l_AnyInGame)
+                    l_Pill = $"<color=#55CCFF>[{SMLoc.Pick("IN GAME", "В ИГРЕ")}]</color>";
+                else if (l_AllReady)
+                    l_Pill = $"<color=#55FF88>[{SMLoc.Pick("ALL READY", "ВСЕ ГОТОВЫ")}]</color>";
+                else
+                    l_Pill = isHostLabel(l_IsHost);
 
-                string l_RoleTag = l_InLobby ? (l_IsHost ? " [HOST]" : " [CLIENT]") : string.Empty;
-                string l_FreeDiffTag = l_FreeDiff ? " <color=#55FF88>[FREE DIFF]</color>" : string.Empty;
-                m_StatusText.SetText($"Status: {ScoreFormatHelper.EscapeTMP(l_Lobby.StatusMessage)}{l_RoleTag}{l_FreeDiffTag}");
+                string l_FreeDiffTag = l_FreeDiff ? $" <color=#55FF88>[{SMLoc.Pick("FREE DIFF", "СВОЯ СЛОЖН.")}]</color>" : string.Empty;
+                m_ActiveHeaderText?.SetText($"<b>SteamMP</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>  {l_Pill}  <color=#B8C6DB>({l_Members.Count}/{Math.Max(2, SMConfig.Instance.MaxPlayers)})</color>{l_FreeDiffTag}");
+
+                m_InviteBtn?.SetText(SMLoc.Pick("Invite", "Инвайт"));
+                m_ActiveAvatarBtn?.SetText(SMLoc.Pick("Avatar", "Аватар"));
+                m_ActiveLangBtn?.SetText(SMLoc.Code);
+                m_LeaveBtn?.SetText(SMLoc.Pick("Leave", "Выйти"));
+                UpdateFriendLobbyBadge();
 
                 var l_HostDiffName = ((BeatmapDifficulty)l_Lobby.SelectedSong.Difficulty).ToString();
                 var l_MyDiff = l_Lobby.GetEffectiveLocalDifficulty();
                 var l_MyDiffName = l_MyDiff.ToString();
-                var l_LocalMapTag = (!l_InLobby || !l_HasSong) ? string.Empty : (l_Lobby.LocalHasSong ? " <color=#55FF55>[OK]</color>" : " <color=#FF5555>[MISSING]</color>");
 
                 if (!l_HasSong)
                 {
-                    m_SongText.SetText("<b>No song selected</b>");
-                    m_SongSubText?.SetText("Click 'Select Song' (Solo) or 'Quick Songs' to choose a map");
+                    m_SongTitleText?.SetText($"<b>{SMLoc.Pick("No song selected", "Песня не выбрана")}</b>");
+                    m_SongMetaText?.SetText(SMLoc.Pick("Click Select Song or pick a map in Quick Songs tab", "Нажмите Выбрать песню или выберите трек слева во вкладке Песни"));
+                    m_SongReqText?.SetActive(false);
                     if (m_LastCoverLevelId != null)
                     {
                         m_LastCoverLevelId = null;
                         m_SongCover?.SetSprite(CP_SDK_BS.Game.Levels.GetDefaultPackCover());
                     }
+                    if (!string.IsNullOrEmpty(m_PreviewingLevelId))
+                        StopSongPreview();
                 }
                 else
                 {
                     BeatmapLevel l_Beatmap = null;
                     CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Lobby.SelectedSong.LevelId, out l_Beatmap, true);
 
-                    string l_SafeSongName = ScoreFormatHelper.EscapeTMP(l_Lobby.SelectedSong.SongName);
-                    m_SongText.SetText($"<b>{l_SafeSongName}</b>{l_LocalMapTag}");
+                    string l_LocalMapTag = l_Lobby.LocalHasSong ? " <color=#55FF88>[OK]</color>" : $" <color=#FF5555>[{SMLoc.Pick("MISSING", "НЕТ КАРТЫ")}]</color>";
+                    m_SongTitleText?.SetText($"<b>{ScoreFormatHelper.EscapeTMP(l_Lobby.SelectedSong.SongName)}</b>{l_LocalMapTag}");
 
                     string l_Author = l_Beatmap != null && !string.IsNullOrEmpty(l_Beatmap.songAuthorName)
                         ? ScoreFormatHelper.EscapeTMP(l_Beatmap.songAuthorName)
                         : "Beat Saber Map";
 
                     string l_HostDiffColor = ScoreFormatHelper.GetDiffColor(l_Lobby.SelectedSong.Difficulty);
-                    string l_DiffDisplay;
-                    int l_StatsDiff = l_Lobby.SelectedSong.Difficulty;
-                    if (l_FreeDiff)
-                    {
-                        l_StatsDiff = (int)l_MyDiff;
-                        string l_MyDiffColor = ScoreFormatHelper.GetDiffColor((int)l_MyDiff);
-                        l_DiffDisplay = $"Host: <color={l_HostDiffColor}><b>{l_HostDiffName}</b></color> | My: <color={l_MyDiffColor}><b>{l_MyDiffName}</b></color>";
-                    }
-                    else
-                    {
-                        l_DiffDisplay = $"<color={l_HostDiffColor}><b>{l_HostDiffName}</b></color>";
-                    }
+                    int l_StatsDiff = l_FreeDiff ? (int)l_MyDiff : l_Lobby.SelectedSong.Difficulty;
+                    string l_DiffDisplay = l_FreeDiff
+                        ? $"{SMLoc.Pick("Host", "Хост")}: <color={l_HostDiffColor}><b>{l_HostDiffName}</b></color> | {SMLoc.Pick("My", "Моя")}: <color={ScoreFormatHelper.GetDiffColor((int)l_MyDiff)}><b>{l_MyDiffName}</b></color>"
+                        : $"<color={l_HostDiffColor}><b>{l_HostDiffName}</b></color>";
 
-                    string l_ExtraInfo = string.Empty;
+                    string l_Extra = string.Empty;
                     if (l_Beatmap != null)
                     {
                         int l_Sec = Mathf.Max(0, Mathf.RoundToInt(l_Beatmap.songDuration));
-                        string l_TimeStr = $"{l_Sec / 60}:{l_Sec % 60:00}";
                         int l_Bpm = Mathf.RoundToInt(l_Beatmap.beatsPerMinute);
-                        l_ExtraInfo = $"  |  {l_TimeStr}  |  {l_Bpm} BPM";
+                        l_Extra = $" | {l_Sec / 60}:{l_Sec % 60:00} | {l_Bpm} BPM";
 
                         var l_Key = l_Beatmap.GetBeatmapKeys().FirstOrDefault(k =>
                             k.characteristic.SerializedName() == l_Lobby.SelectedSong.CharacteristicSerializedName
@@ -651,18 +1003,19 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         {
                             var l_BasicData = l_Beatmap.GetDifficultyBeatmapData(in l_Key);
                             if (l_BasicData != null)
-                                l_ExtraInfo += $"  |  {l_BasicData.notesCount} Notes  |  NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
+                                l_Extra += $" | {l_BasicData.notesCount} Notes | NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
                         }
                     }
 
-                    string l_SubLine = $"{l_Author}  |  {l_Lobby.SelectedSong.CharacteristicSerializedName} - {l_DiffDisplay}{l_ExtraInfo}";
-                    if (l_Lobby.LocalHasMissingRequirements && l_Lobby.LocalMissingRequirements != null && l_Lobby.LocalMissingRequirements.Count > 0)
+                    m_SongMetaText?.SetText($"{l_Author} | {l_Lobby.SelectedSong.CharacteristicSerializedName} - {l_DiffDisplay}{l_Extra}");
+
+                    bool l_ShowReqs = l_Lobby.LocalHasMissingRequirements && l_Lobby.LocalMissingRequirements != null && l_Lobby.LocalMissingRequirements.Count > 0;
+                    m_SongReqText?.SetActive(l_ShowReqs);
+                    if (l_ShowReqs)
                     {
                         string l_MissingStr = string.Join(", ", l_Lobby.LocalMissingRequirements.Select(ScoreFormatHelper.EscapeTMP));
-                        l_SubLine += $"\n<color=#FF5555><b>[!] REQUIRES: {l_MissingStr}</b></color>";
+                        m_SongReqText?.SetText($"<b>[!] {SMLoc.Pick("REQUIRES", "ТРЕБУЕТСЯ")}: {l_MissingStr}</b>");
                     }
-
-                    m_SongSubText?.SetText(l_SubLine);
 
                     if (m_LastCoverLevelId != l_Lobby.SelectedSong.LevelId)
                     {
@@ -682,92 +1035,161 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     }
                 }
 
-                m_ModsText.SetText(l_Mods.GetSummaryText());
+                // Download progress bar
+                bool l_Downloading = l_Lobby.IsDownloadingMap;
+                m_DownloadBarTrack?.SetActive(l_Downloading);
+                if (l_Downloading)
+                    m_DownloadBarFill?.SetBackgroundFillAmount(Mathf.Clamp01(l_Lobby.DownloadProgress));
 
-                var l_LeftMode = l_Mod != null ? l_Mod.LeftPanelMode : SteamMultiplayer.ELeftPanelMode.Modifiers;
-                m_QuickSongsBtn?.SetBackgroundColor(l_LeftMode == SteamMultiplayer.ELeftPanelMode.QuickSongs ? s_ActivePanelBg : s_InactivePanelBg);
-                m_SettingsBtn?.SetBackgroundColor(l_LeftMode == SteamMultiplayer.ELeftPanelMode.Settings ? s_ActivePanelBg : s_InactivePanelBg);
-                UpdateFriendLobbyBadge();
-
-                var l_Members = l_Lobby.GetMembersSnapshot();
-
-                m_InviteBtn.SetInteractable(l_InLobby);
-                m_LeaveBtn.SetInteractable(l_InLobby);
-                m_ModeBtn.SetInteractable(l_CanSelectSong && l_HasSong);
-                m_ModeBtn.SetText($"Mode: {l_Lobby.SelectedSong.CharacteristicSerializedName}");
+                // Song card actions
+                m_SelectSongBtn?.SetInteractable(l_CanSelectSong);
+                m_SelectSongBtn?.SetText(l_IsHost ? SMLoc.Pick("Select Song", "Выбрать песню") : SMLoc.Pick("Suggest Song", "Предложить"));
+                m_ModeBtn?.SetInteractable(l_CanSelectSong && l_HasSong);
+                m_ModeBtn?.SetText(l_Lobby.SelectedSong.CharacteristicSerializedName);
 
                 if (l_FreeDiff)
                 {
-                    m_DiffBtn.SetInteractable(l_InLobby && l_HasSong);
-                    m_DiffBtn.SetText($"My Diff: {l_MyDiffName}");
+                    m_DiffBtn?.SetInteractable(l_HasSong);
+                    m_DiffBtn?.SetText($"{SMLoc.Pick("My Diff", "Моя")}: {l_MyDiffName}");
                 }
                 else
                 {
-                    m_DiffBtn.SetInteractable(l_CanSelectSong && l_HasSong);
-                    m_DiffBtn.SetText($"Diff: {l_HostDiffName}");
+                    m_DiffBtn?.SetInteractable(l_CanSelectSong && l_HasSong);
+                    m_DiffBtn?.SetText($"{SMLoc.Pick("Diff", "Сложн.")}: {l_HostDiffName}");
                 }
 
-                m_UseSoloSongBtn.SetInteractable(l_CanSelectSong);
-                m_UseSoloSongBtn.SetText(l_IsHost ? "Select Song" : "Suggest Song");
+                bool l_IsPreviewing = l_HasSong && string.Equals(m_PreviewingLevelId, l_Lobby.SelectedSong.LevelId, StringComparison.OrdinalIgnoreCase);
+                m_PreviewBtn?.SetInteractable(l_HasSong && l_Lobby.LocalHasSong);
+                m_PreviewBtn?.SetText(l_IsPreviewing ? SMLoc.Pick("Stop", "Стоп") : SMLoc.Pick("Preview", "Превью"));
 
-                bool l_ShowDownload = l_InLobby && l_HasSong && (!l_Lobby.LocalHasSong || l_Lobby.IsDownloadingMap) && l_Lobby.CanDownloadSelectedSong();
+                bool l_ShowDownload = l_HasSong && (!l_Lobby.LocalHasSong || l_Downloading) && l_Lobby.CanDownloadSelectedSong();
                 if (m_DownloadBtn != null)
                 {
                     m_DownloadBtn.SetActive(l_ShowDownload);
-                    m_DownloadBtn.SetInteractable(l_ShowDownload && !l_Lobby.IsDownloadingMap && !l_Lobby.LocalHasSong);
-                    m_DownloadBtn.SetText(l_Lobby.IsDownloadingMap
-                        ? $"Downloading {Mathf.RoundToInt(l_Lobby.DownloadProgress * 100f)}%"
-                        : "Download Map");
+                    m_DownloadBtn.SetInteractable(l_ShowDownload && !l_Downloading && !l_Lobby.LocalHasSong);
+                    m_DownloadBtn.SetText(l_Downloading
+                        ? $"{Mathf.RoundToInt(l_Lobby.DownloadProgress * 100f)}%"
+                        : SMLoc.Pick("Download", "Скачать"));
                 }
 
-                bool l_AnyInGame = l_Members.Any(m => m.InGame);
+                // Primary CTAs
                 bool l_CanSpectate = l_Lobby.CanRequestLateJoinSpectate();
-                bool l_AllReadyAndHaveSong = l_Members.Count > 0 && l_Members.All(m => m.IsReady && m.HasSong);
-
-                m_ReadyBtn.SetInteractable(l_InLobby);
-                m_ReadyBtn.SetText(l_Lobby.LocalReady ? "Ready: ON" : "Ready: OFF");
+                m_ReadyBtn?.SetInteractable(true);
+                m_ReadyBtn?.SetText(l_Lobby.LocalReady ? SMLoc.Pick("READY", "ГОТОВ") : SMLoc.Pick("NOT READY", "НЕ ГОТОВ"));
+                m_ReadyBtn?.SetBackgroundColor(l_Lobby.LocalReady ? s_ReadyOnBg : s_ReadyOffBg);
 
                 if (l_CanSpectate)
                 {
-                    m_StartBtn.SetInteractable(true);
-                    m_StartBtn.SetText("Spectate Match");
+                    m_StartBtn?.SetInteractable(true);
+                    m_StartBtn?.SetText(SMLoc.Pick("SPECTATE MATCH", "СМОТРЕТЬ МАТЧ"));
+                    m_StartBtn?.SetBackgroundColor(s_StartCyanBg);
                 }
                 else if (l_IsHost)
                 {
-                    m_StartBtn.SetInteractable(l_InLobby && l_HasSong && (!l_AnyInGame || l_Lobby.IsCountingDown));
-                    m_StartBtn.SetText(l_Lobby.IsCountingDown
-                        ? $"Cancel ({l_Lobby.CountdownSecondsLeft})"
-                        : (l_AnyInGame ? "Match in Progress..." : "Start Match"));
+                    m_StartBtn?.SetInteractable(l_HasSong && (!l_AnyInGame || l_Lobby.IsCountingDown));
+                    m_StartBtn?.SetText(l_Lobby.IsCountingDown
+                        ? $"{SMLoc.Pick("CANCEL", "ОТМЕНА")} ({l_Lobby.CountdownSecondsLeft})"
+                        : (l_AnyInGame ? SMLoc.Pick("IN PROGRESS...", "ИДЕТ МАТЧ...") : SMLoc.Pick("START MATCH", "НАЧАТЬ МАТЧ")));
+                    m_StartBtn?.SetBackgroundColor(l_Lobby.IsCountingDown ? s_StartAmberBg : s_StartCyanBg);
                 }
                 else
                 {
-                    m_StartBtn.SetInteractable(l_InLobby && l_HasSong && !l_AnyInGame && !l_Lobby.IsCountingDown && l_AllReadyAndHaveSong);
-                    m_StartBtn.SetText(l_Lobby.IsCountingDown
-                        ? $"Starting ({l_Lobby.CountdownSecondsLeft})"
-                        : (l_AnyInGame ? "Match in Progress..." : (l_AllReadyAndHaveSong ? "Request Start" : "Wait Ready...")));
+                    m_StartBtn?.SetInteractable(l_HasSong && !l_AnyInGame && !l_Lobby.IsCountingDown && l_AllReady);
+                    m_StartBtn?.SetText(l_Lobby.IsCountingDown
+                        ? $"{SMLoc.Pick("STARTING", "СТАРТ")} ({l_Lobby.CountdownSecondsLeft})"
+                        : (l_AnyInGame ? SMLoc.Pick("IN PROGRESS...", "ИДЕТ МАТЧ...") : (l_AllReady ? SMLoc.Pick("REQUEST START", "ЗАПРОС СТАРТА") : SMLoc.Pick("WAIT READY...", "ЖДЕМ ВСЕХ..."))));
+                    m_StartBtn?.SetBackgroundColor(l_Lobby.IsCountingDown ? s_StartAmberBg : s_StartCyanBg);
                 }
 
                 if (m_RematchBtn != null)
                 {
-                    bool l_ShowRematch = l_InLobby
-                        && l_IsHost
-                        && l_HasSong
-                        && !l_AnyInGame
-                        && !l_Lobby.IsCountingDown
-                        && l_Lobby.GetLastMatchResultsSnapshot().Count > 0;
+                    bool l_ShowRematch = l_IsHost && l_HasSong && !l_AnyInGame && !l_Lobby.IsCountingDown && l_Lobby.GetLastMatchResultsSnapshot().Count > 0;
                     m_RematchBtn.SetActive(l_ShowRematch);
                     m_RematchBtn.SetInteractable(l_ShowRematch);
+                    m_RematchBtn.SetText(SMLoc.Pick("Rematch", "Реванш"));
                 }
 
-                m_PingReadyBtn?.SetInteractable(l_InLobby);
-                m_PingWaitBtn?.SetInteractable(l_InLobby);
-                m_PingGGBtn?.SetInteractable(l_InLobby);
-                m_PingNiceBtn?.SetInteractable(l_InLobby);
-                m_ChatInput?.SetInteractable(l_InLobby);
-                m_SendChatBtn?.SetInteractable(l_InLobby);
-
+                m_SendChatBtn?.SetText(SMLoc.Pick("Send", "Отпр."));
                 RefreshChat();
             });
+        }
+
+        private static string isHostLabel(bool p_IsHost)
+            => p_IsHost
+                ? $"<color=#FFD54F>[{SMLoc.Pick("HOST", "ХОСТ")}]</color>"
+                : $"<color=#AAAAAA>[{SMLoc.Pick("CLIENT", "ИГРОК")}]</color>";
+
+        private void OnPreviewClicked()
+        {
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            if (l_Lobby == null || string.IsNullOrEmpty(l_Lobby.SelectedSong?.LevelId))
+                return;
+
+            string l_LevelId = l_Lobby.SelectedSong.LevelId;
+            if (string.Equals(m_PreviewingLevelId, l_LevelId, StringComparison.OrdinalIgnoreCase))
+            {
+                StopSongPreview();
+                RefreshUI();
+                return;
+            }
+
+            StopSongPreview();
+            if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out var l_Level, true) || l_Level == null)
+                return;
+
+            m_PreviewingLevelId = l_LevelId;
+            m_PreviewCoroutine = StartCoroutine(Coroutine_PlayPreview(l_Level));
+            RefreshUI();
+        }
+
+        private IEnumerator Coroutine_PlayPreview(BeatmapLevel p_Level)
+        {
+            if (m_SongPreviewPlayer == null)
+                m_SongPreviewPlayer = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefault();
+
+            if (m_SongPreviewPlayer == null || p_Level?.previewMediaData == null)
+            {
+                m_PreviewingLevelId = null;
+                yield break;
+            }
+
+            if (p_Level.previewMediaData is FileSystemPreviewMediaData l_FsData && !string.IsNullOrEmpty(l_FsData._previewAudioClipPath))
+            {
+                using (var l_Req = UnityWebRequestMultimedia.GetAudioClip("file:///" + l_FsData._previewAudioClipPath, AudioType.OGGVORBIS))
+                {
+                    yield return l_Req.SendWebRequest();
+                    if (l_Req.result == UnityWebRequest.Result.Success)
+                    {
+                        var l_Clip = DownloadHandlerAudioClip.GetContent(l_Req);
+                        if (l_Clip != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
+                            m_SongPreviewPlayer.CrossfadeTo(l_Clip, 0.45f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+                    }
+                }
+            }
+            else
+            {
+                var l_Task = p_Level.previewMediaData.GetPreviewAudioClip();
+                while (!l_Task.IsCompleted)
+                    yield return null;
+
+                if (l_Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && l_Task.Result != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
+                    m_SongPreviewPlayer.CrossfadeTo(l_Task.Result, 0.45f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+            }
+        }
+
+        private void StopSongPreview()
+        {
+            if (m_PreviewCoroutine != null)
+            {
+                StopCoroutine(m_PreviewCoroutine);
+                m_PreviewCoroutine = null;
+            }
+
+            if (!string.IsNullOrEmpty(m_PreviewingLevelId))
+            {
+                m_PreviewingLevelId = null;
+                try { m_SongPreviewPlayer?.CrossfadeToDefault(); } catch { }
+            }
         }
 
         private void OnCreateLobbyClicked()
@@ -782,30 +1204,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         }
 
         private void OnAvatarClicked()
-            => SteamMultiplayer.Instance?.OpenNativeAvatarEditor();
-
-        private void OnQuickSongsClicked()
         {
-            var l_Mod = SteamMultiplayer.Instance;
-            if (l_Mod == null)
-                return;
-
-            var l_Target = l_Mod.LeftPanelMode == SteamMultiplayer.ELeftPanelMode.QuickSongs
-                ? SteamMultiplayer.ELeftPanelMode.Modifiers
-                : SteamMultiplayer.ELeftPanelMode.QuickSongs;
-            l_Mod.SetLeftPanelMode(l_Target);
-        }
-
-        private void OnSettingsClicked()
-        {
-            var l_Mod = SteamMultiplayer.Instance;
-            if (l_Mod == null)
-                return;
-
-            var l_Target = l_Mod.LeftPanelMode == SteamMultiplayer.ELeftPanelMode.Settings
-                ? SteamMultiplayer.ELeftPanelMode.Modifiers
-                : SteamMultiplayer.ELeftPanelMode.Settings;
-            l_Mod.SetLeftPanelMode(l_Target);
+            StopSongPreview();
+            SteamMultiplayer.Instance?.OpenNativeAvatarEditor();
         }
 
         private void OnDownloadMapClicked()
@@ -847,10 +1248,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             foreach (var l_Friend in l_Friends)
             {
                 string l_SafeName = ScoreFormatHelper.EscapeTMP(l_Friend.Name);
-                var l_Label = l_Friend.InBeatSaber
-                    ? $"[BS] {l_SafeName}"
-                    : l_SafeName;
-
+                var l_Label = l_Friend.InBeatSaber ? $"[BS] {l_SafeName}" : l_SafeName;
                 if (l_Map.ContainsKey(l_Label))
                     l_Label = $"{l_Label} ({l_Friend.SteamId.m_SteamID % 10000})";
 
@@ -858,8 +1256,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 l_Options.Add(l_Label);
             }
 
-            const string c_CopyLink = "[Copy Join Link]";
-            const string c_OpenOverlay = "[Open Steam Overlay]";
+            string c_CopyLink = SMLoc.Pick("[Copy Join Link]", "[Копировать ссылку]");
+            string c_OpenOverlay = SMLoc.Pick("[Open Steam Overlay]", "[Оверлей Steam]");
             l_Options.Add(c_CopyLink);
             l_Options.Add(c_OpenOverlay);
 
@@ -871,17 +1269,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         return;
 
                     if (p_Selected == c_CopyLink)
-                    {
                         l_Lobby.CopyJoinLinkToClipboard();
-                    }
                     else if (p_Selected == c_OpenOverlay)
-                    {
                         l_Lobby.InviteFriend();
-                    }
                     else if (l_Map.TryGetValue(p_Selected, out var l_Target))
-                    {
                         l_Lobby.InviteSteamFriend(l_Target.Id, l_Target.Name);
-                    }
                 }
                 finally
                 {
@@ -893,7 +1285,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         }
 
         private void OnLeaveClicked()
-            => SteamMultiplayer.Instance?.LobbyManager?.LeaveLobby();
+        {
+            StopSongPreview();
+            SteamMultiplayer.Instance?.LobbyManager?.LeaveLobby();
+        }
 
         private void OnToggleReadyClicked()
             => SteamMultiplayer.Instance?.LobbyManager?.ToggleReady();
@@ -903,6 +1298,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
             if (l_Lobby == null || !l_Lobby.IsInLobby)
                 return;
+
+            StopSongPreview();
 
             if (l_Lobby.CanRequestLateJoinSpectate())
             {
@@ -931,6 +1328,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost || l_Lobby.IsCountingDown)
                 return;
 
+            StopSongPreview();
             TryHostStartMatchCountdown();
         }
 
@@ -952,10 +1350,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 {
                     string l_Name = ScoreFormatHelper.EscapeTMP(m.Name);
                     if (m.MissingRequirements != null && m.MissingRequirements.Count > 0)
-                    {
-                        string l_Reqs = string.Join(", ", m.MissingRequirements.Select(ScoreFormatHelper.EscapeTMP));
-                        return $"{l_Name} ({l_Reqs})";
-                    }
+                        return $"{l_Name} ({string.Join(", ", m.MissingRequirements.Select(ScoreFormatHelper.EscapeTMP))})";
                     return l_Name;
                 })
                 .ToList();
@@ -963,24 +1358,19 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_VersionMismatch = l_Snapshot
                 .Select(m => (Member: m, Status: l_Lobby.GetMemberVersionStatus(m)))
                 .Where(x => x.Status == EMemberVersionStatus.Older || x.Status == EMemberVersionStatus.Newer)
-                .Select(x =>
-                {
-                    string l_Name = ScoreFormatHelper.EscapeTMP(x.Member.Name);
-                    string l_Tag = x.Status == EMemberVersionStatus.Older ? "[OLD VER]" : "[NEW VER]";
-                    return $"{l_Name} {l_Tag}";
-                })
+                .Select(x => $"{ScoreFormatHelper.EscapeTMP(x.Member.Name)} {(x.Status == EMemberVersionStatus.Older ? "[OLD VER]" : "[NEW VER]")}")
                 .ToList();
 
             if (l_MissingSong.Count > 0 || l_MissingReqs.Count > 0 || l_VersionMismatch.Count > 0)
             {
                 var l_WarnSB = new StringBuilder();
                 if (l_MissingSong.Count > 0)
-                    l_WarnSB.AppendLine($"Missing song for: {string.Join(", ", l_MissingSong)}");
+                    l_WarnSB.AppendLine($"{SMLoc.Pick("Missing song", "Нет карты")}: {string.Join(", ", l_MissingSong)}");
                 if (l_MissingReqs.Count > 0)
-                    l_WarnSB.AppendLine($"[!] Missing map requirements for: {string.Join(", ", l_MissingReqs)}");
+                    l_WarnSB.AppendLine($"[!] {SMLoc.Pick("Missing requirements", "Нет модов")}: {string.Join(", ", l_MissingReqs)}");
                 if (l_VersionMismatch.Count > 0)
-                    l_WarnSB.AppendLine($"[!] Version mismatch: {string.Join(", ", l_VersionMismatch)}");
-                l_WarnSB.Append("Start match anyway?");
+                    l_WarnSB.AppendLine($"[!] {SMLoc.Pick("Version mismatch", "Разные версии")}: {string.Join(", ", l_VersionMismatch)}");
+                l_WarnSB.Append(SMLoc.Pick("Start match anyway?", "Все равно начать матч?"));
 
                 ShowConfirmationModal(
                     l_WarnSB.ToString(),
@@ -1038,8 +1428,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     if (l_AvailDiffs != null && l_AvailDiffs.Count > 0)
                     {
                         int l_MyIdx = l_AvailDiffs.IndexOf(l_CurrentMy);
-                        var l_NextMy = l_AvailDiffs[(l_MyIdx + 1) % l_AvailDiffs.Count];
-                        l_Lobby.SetLocalDifficulty((int)l_NextMy);
+                        l_Lobby.SetLocalDifficulty((int)l_AvailDiffs[(l_MyIdx + 1) % l_AvailDiffs.Count]);
                         return;
                     }
                 }
@@ -1063,9 +1452,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             var l_Current = (BeatmapDifficulty)l_Lobby.SelectedSong.Difficulty;
             int l_Idx = l_Diffs.IndexOf(l_Current);
-            var l_Next = l_Diffs[(l_Idx + 1) % l_Diffs.Count];
-
-            l_Lobby.SetSelectedSong(l_Level.levelID, l_Level.songName, l_Char.SerializedName(), (int)l_Next);
+            l_Lobby.SetSelectedSong(l_Level.levelID, l_Level.songName, l_Char.SerializedName(), (int)l_Diffs[(l_Idx + 1) % l_Diffs.Count]);
         }
 
         private void OnPickInSoloClicked()
@@ -1074,6 +1461,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (l_Lobby != null && !l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
                 return;
 
+            StopSongPreview();
             SteamMultiplayer.Instance?.OpenNativeSoloSongPicker();
         }
     }

@@ -134,7 +134,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             }
             catch { }
 
-            return "1.4.1";
+            return "1.5.0";
         }
 
         private const int MaxChatMessages = 50;
@@ -1880,6 +1880,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 Difficulty = p_Difficulty
             };
 
+            if (!string.IsNullOrEmpty(l_NewLevelId))
+                SMConfig.Instance.RecordRecentSong(l_NewLevelId);
+
             m_LastCheckedLevelId = null;
             UpdateLocalHasSong(true);
 
@@ -2144,6 +2147,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             long l_MatchId = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             CurrentMatchId = l_MatchId;
             ActiveMatchSongName = SelectedSong.SongName ?? "Unknown";
+            SMConfig.Instance.RecordRecentSong(SelectedSong.LevelId);
             SkipAudioBarrierForCurrentMatch = false;
             m_ReleasedAudioBarrierMatchId = 0;
 

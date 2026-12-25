@@ -14,9 +14,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// </summary>
     internal sealed class LobbyModifiersView : CP_SDK.UI.ViewController<LobbyModifiersView>
     {
-        private static readonly Color s_ActiveBg   = new Color(0.14f, 0.54f, 0.95f, 1.0f);
-        private static readonly Color s_InactiveBg = new Color(0.19f, 0.21f, 0.27f, 0.92f);
+        private static readonly Color s_ActivePosBg = new Color(0.08f, 0.52f, 0.34f, 1.0f);
+        private static readonly Color s_ActiveNegBg = new Color(0.68f, 0.40f, 0.08f, 1.0f);
+        private static readonly Color s_ActiveNeuBg = new Color(0.10f, 0.54f, 0.94f, 1.0f);
+        private static readonly Color s_InactiveBg  = new Color(0.16f, 0.19f, 0.26f, 0.92f);
 
+        private LeftPanelTabsStrip m_Tabs;
         private XUIText m_ScoreInfoText;
         private XUIText m_HintText;
 
@@ -125,13 +128,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewCreation()
         {
             EnsureIconsLoaded();
+            m_Tabs = LeftPanelTabsStrip.Build(SteamMultiplayer.ELeftPanelMode.Modifiers, out var l_TabsLayout);
 
             Templates.FullRectLayout(
-                Templates.TitleBar("Modifiers"),
+                l_TabsLayout,
 
                 XUIText.Make("Total Score <b><color=#55CCFF>100%</color></b>   |   Max Rank <b><color=#55CCFF>SS</color></b>")
                     .SetAlign(TextAlignmentOptions.Center)
-                    .SetFontSize(3.3f)
+                    .SetFontSize(3.15f)
                     .Bind(ref m_ScoreInfoText),
 
                 XUIGLayout.Make(
@@ -183,25 +187,25 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     MakeModBtn("_fasterSong", "Faster Song\n+8%", () => ToggleModifier(m => m.SongSpeed = (m.SongSpeed == 1) ? 0 : 1), ref m_FasterBtn),
                     MakeModBtn("_superFastSong", "Super Fast\n+10%", () => ToggleModifier(m => m.SongSpeed = (m.SongSpeed == 3) ? 0 : 3), ref m_SuperFastBtn)
                 )
-                .SetCellSize(new Vector2(35.0f, 8.2f))
+                .SetCellSize(new Vector2(35.0f, 7.6f))
                 .SetChildAlign(TextAnchor.UpperCenter)
                 .SetConstraint(GridLayoutGroup.Constraint.FixedColumnCount)
                 .SetConstraintCount(3)
-                .SetSpacing(new Vector2(1.5f, 1.2f))
+                .SetSpacing(new Vector2(1.5f, 1.0f))
                 .SetWidth(110f)
-                .SetHeight(47f),
+                .SetHeight(43f),
 
                 XUIHLayout.Make(
                     XUISecondaryButton.Make("Free Diff: OFF", OnToggleFreeDiffClicked)
-                        .SetFontSize(2.8f)
-                        .SetWidth(42f)
-                        .SetHeight(5.8f)
+                        .SetFontSize(2.65f)
+                        .SetWidth(46f)
+                        .SetHeight(5.6f)
                         .Bind(ref m_FreeDiffBtn),
 
                     XUISecondaryButton.Make("Reset Modifiers", () => ToggleModifier(_ => { }, resetAll: true))
-                        .SetFontSize(2.8f)
-                        .SetWidth(38f)
-                        .SetHeight(5.8f)
+                        .SetFontSize(2.65f)
+                        .SetWidth(42f)
+                        .SetHeight(5.6f)
                         .Bind(ref m_ResetBtn)
                 )
                 .SetPadding(0)
@@ -209,21 +213,27 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 XUIText.Make("Host controls shared modifiers.")
                     .SetAlign(TextAlignmentOptions.Center)
-                    .SetFontSize(2.7f)
+                    .SetFontSize(2.55f)
                     .SetColor(new Color(0.8f, 0.85f, 0.95f, 0.85f))
                     .Bind(ref m_HintText)
             )
-            .SetSpacing(1.2f)
+            .SetSpacing(1.0f)
             .SetPadding(2)
-            .SetBackground(true, null, true)
+            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
             .BuildUI(transform);
 
+            SMLoc.OnLanguageChanged += RefreshUI;
             RefreshUI();
         }
 
         protected override sealed void OnViewActivation()
         {
             RefreshUI();
+        }
+
+        protected override sealed void OnViewDestruction()
+        {
+            SMLoc.OnLanguageChanged -= RefreshUI;
         }
 
         private void OnToggleFreeDiffClicked()
@@ -248,7 +258,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             l_Lobby.SetModifiers(l_Next);
         }
 
-        private static void UpdateTile(XUISecondaryButton p_Btn, string p_FieldKey, bool p_Interactable, bool p_Active)
+        private static void UpdateTile(XUISecondaryButton p_Btn, string p_FieldKey, bool p_Interactable, bool p_Active, Color p_ActiveColor)
         {
             if (p_Btn == null)
                 return;
@@ -257,7 +267,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 ApplyIconLayout(p_Btn.Element, p_FieldKey);
 
             p_Btn.SetInteractable(p_Interactable);
-            p_Btn.SetBackgroundColor(p_Active ? s_ActiveBg : s_InactiveBg);
+            p_Btn.SetBackgroundColor(p_Active ? p_ActiveColor : s_InactiveBg);
         }
 
         public void RefreshUI()
@@ -268,6 +278,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     return;
 
                 EnsureIconsLoaded();
+                m_Tabs?.Refresh();
 
                 var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
                 bool l_InLobby = l_Lobby != null && l_Lobby.IsInLobby;
@@ -277,48 +288,56 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 int l_Pct = l_Mods.GetTotalScorePercent();
                 string l_Rank = l_Mods.GetMaxRank();
                 string l_Color = l_Pct > 100 ? "#55FF88" : (l_Pct < 100 ? "#FFAA55" : "#55CCFF");
-                m_ScoreInfoText.SetText($"Total Score <b><color={l_Color}>{l_Pct}%</color></b>   |   Max Rank <b><color={l_Color}>{l_Rank}</color></b>");
+                m_ScoreInfoText.SetText($"{SMLoc.Pick("Total Score", "Множитель")} <b><color={l_Color}>{l_Pct}%</color></b>   |   {SMLoc.Pick("Max Rank", "Макс. ранг")} <b><color={l_Color}>{l_Rank}</color></b>");
 
-                UpdateTile(m_NoFailBtn,       "_noFailOn0Energy",    l_CanEdit, l_Mods.NoFail);
-                UpdateTile(m_OneLifeBtn,      "_instaFail",          l_CanEdit, l_Mods.InstaFail);
-                UpdateTile(m_FourLivesBtn,    "_batteryEnergy",      l_CanEdit, l_Mods.BatteryLives);
+                UpdateTile(m_NoFailBtn,       "_noFailOn0Energy",    l_CanEdit, l_Mods.NoFail,             s_ActiveNeuBg);
+                UpdateTile(m_OneLifeBtn,      "_instaFail",          l_CanEdit, l_Mods.InstaFail,          s_ActiveNeuBg);
+                UpdateTile(m_FourLivesBtn,    "_batteryEnergy",      l_CanEdit, l_Mods.BatteryLives,       s_ActiveNeuBg);
 
-                UpdateTile(m_NoBombsBtn,      "_noBombs",            l_CanEdit, l_Mods.NoBombs);
-                UpdateTile(m_NoWallsBtn,      "_noObstacles",        l_CanEdit, l_Mods.NoObstacles);
-                UpdateTile(m_NoArrowsBtn,     "_noArrows",           l_CanEdit, l_Mods.NoArrows);
+                UpdateTile(m_NoBombsBtn,      "_noBombs",            l_CanEdit, l_Mods.NoBombs,            s_ActiveNegBg);
+                UpdateTile(m_NoWallsBtn,      "_noObstacles",        l_CanEdit, l_Mods.NoObstacles,        s_ActiveNegBg);
+                UpdateTile(m_NoArrowsBtn,     "_noArrows",           l_CanEdit, l_Mods.NoArrows,           s_ActiveNegBg);
 
-                UpdateTile(m_GhostBtn,        "_ghostNotes",         l_CanEdit, l_Mods.GhostNotes);
-                UpdateTile(m_DisappearBtn,    "_disappearingArrows", l_CanEdit, l_Mods.DisappearingArrows);
-                UpdateTile(m_SmallNotesBtn,   "_smallCubes",         l_CanEdit, l_Mods.SmallCubes);
+                UpdateTile(m_GhostBtn,        "_ghostNotes",         l_CanEdit, l_Mods.GhostNotes,         s_ActivePosBg);
+                UpdateTile(m_DisappearBtn,    "_disappearingArrows", l_CanEdit, l_Mods.DisappearingArrows, s_ActivePosBg);
+                UpdateTile(m_SmallNotesBtn,   "_smallCubes",         l_CanEdit, l_Mods.SmallCubes,         s_ActiveNeuBg);
 
-                UpdateTile(m_ProModeBtn,      "_proMode",            l_CanEdit, l_Mods.ProMode);
-                UpdateTile(m_StrictAnglesBtn, "_strictAngles",       l_CanEdit, l_Mods.StrictAngles);
-                UpdateTile(m_ZenModeBtn,      "_zenMode",            l_CanEdit, l_Mods.ZenMode);
+                UpdateTile(m_ProModeBtn,      "_proMode",            l_CanEdit, l_Mods.ProMode,            s_ActiveNeuBg);
+                UpdateTile(m_StrictAnglesBtn, "_strictAngles",       l_CanEdit, l_Mods.StrictAngles,       s_ActiveNeuBg);
+                UpdateTile(m_ZenModeBtn,      "_zenMode",            l_CanEdit, l_Mods.ZenMode,            s_ActiveNegBg);
 
-                UpdateTile(m_SlowerBtn,       "_slowerSong",         l_CanEdit, l_Mods.SongSpeed == 2);
-                UpdateTile(m_FasterBtn,       "_fasterSong",         l_CanEdit, l_Mods.SongSpeed == 1);
-                UpdateTile(m_SuperFastBtn,    "_superFastSong",      l_CanEdit, l_Mods.SongSpeed == 3);
+                UpdateTile(m_SlowerBtn,       "_slowerSong",         l_CanEdit, l_Mods.SongSpeed == 2,     s_ActiveNegBg);
+                UpdateTile(m_FasterBtn,       "_fasterSong",         l_CanEdit, l_Mods.SongSpeed == 1,     s_ActivePosBg);
+                UpdateTile(m_SuperFastBtn,    "_superFastSong",      l_CanEdit, l_Mods.SongSpeed == 3,     s_ActivePosBg);
 
                 bool l_FreeDiff = l_Lobby != null && l_Lobby.FreeDifficulty;
                 if (m_FreeDiffBtn != null)
                 {
-                    m_FreeDiffBtn.SetText(l_FreeDiff ? "Free Diff: ON" : "Free Diff: OFF");
+                    m_FreeDiffBtn.SetText(l_FreeDiff
+                        ? SMLoc.Pick("Free Diff: ON", "Своя сложн.: ВКЛ")
+                        : SMLoc.Pick("Free Diff: OFF", "Своя сложн.: ВЫКЛ"));
                     m_FreeDiffBtn.SetInteractable(l_CanEdit);
-                    m_FreeDiffBtn.SetBackgroundColor(l_FreeDiff ? s_ActiveBg : s_InactiveBg);
+                    m_FreeDiffBtn.SetBackgroundColor(l_FreeDiff ? s_ActivePosBg : s_InactiveBg);
                 }
 
-                m_ResetBtn?.SetInteractable(l_CanEdit);
+                if (m_ResetBtn != null)
+                {
+                    m_ResetBtn.SetText(SMLoc.Pick("Reset Modifiers", "Сбросить все"));
+                    m_ResetBtn.SetInteractable(l_CanEdit);
+                }
 
                 if (!l_InLobby)
-                    m_HintText?.SetText("Create or join a lobby to configure shared modifiers.");
+                    m_HintText?.SetText(SMLoc.Pick(
+                        "Create or join a lobby to configure shared modifiers.",
+                        "Создайте или войдите в лобби для настройки модификаторов."));
                 else if (l_CanEdit)
                     m_HintText?.SetText(l_FreeDiff
-                        ? "Host controls modifiers. Free Diff ON: players pick own difficulty."
-                        : "Host controls modifiers & Free Diff (synced to all players).");
+                        ? SMLoc.Pick("Host controls modifiers. Free Diff ON: players pick own diff.", "Хост управляет модами. Своя сложность включена.")
+                        : SMLoc.Pick("Host controls modifiers & Free Diff (synced to all).", "Хост управляет модами и режимом сложности."));
                 else
                     m_HintText?.SetText(l_FreeDiff
-                        ? "Host controls modifiers. Free Diff ON: pick your own diff in Lobby."
-                        : "Host controls room modifiers.");
+                        ? SMLoc.Pick("Free Diff ON: pick your own difficulty in Lobby.", "Своя сложность ВКЛ: выберите сложность в лобби.")
+                        : SMLoc.Pick("Host controls room modifiers.", "Хост управляет модификаторами комнаты."));
             });
         }
     }
