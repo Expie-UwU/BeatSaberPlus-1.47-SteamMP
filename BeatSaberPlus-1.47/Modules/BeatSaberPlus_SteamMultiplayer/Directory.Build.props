@@ -6,7 +6,7 @@
         <PluginId>SteamMP_Multiplayer</PluginId>
         <PluginName>SteamMP_Multiplayer</PluginName>
         <PluginHint>BeatSaberPlus_SteamMultiplayer.Plugin</PluginHint>
-        <Authors>Expie-UwU, neon, hydrogen</Authors>
+        <Authors>Expie-UwU, neon, hydrogen, helium</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>Steam Lobbies and P2P Multiplayer module for Beat Saber 1.47.0</Description>

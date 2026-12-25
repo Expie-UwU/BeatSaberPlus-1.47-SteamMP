@@ -7,7 +7,7 @@
         <PluginId>SteamMP_SongOverlay</PluginId>
         <PluginName>SteamMP_SongOverlay</PluginName>
         <PluginHint>BeatSaberPlus_SongOverlay.Plugin</PluginHint>
-        <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
+        <Authors>Expie-UwU, neon, hydrogen, helium (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>SteamMP Suite song overlay module.</Description>

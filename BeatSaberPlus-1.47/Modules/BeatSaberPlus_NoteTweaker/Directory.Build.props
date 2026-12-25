@@ -7,7 +7,7 @@
         <PluginId>SteamMP_NoteTweaker</PluginId>
         <PluginName>SteamMP_NoteTweaker</PluginName>
         <PluginHint>BeatSaberPlus_NoteTweaker.Plugin</PluginHint>
-        <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
+        <Authors>Expie-UwU, neon, hydrogen, helium (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>.</Description>

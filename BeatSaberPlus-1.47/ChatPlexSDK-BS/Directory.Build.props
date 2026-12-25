@@ -6,7 +6,7 @@
     <PropertyGroup>
         <PluginId>ChatPlexSDK_BS</PluginId>
         <PluginName>ChatPlexSDK_BS</PluginName>
-        <Authors>Expie-UwU, neon, hydrogen (based on BeatSaberPlus by HardCPP)</Authors>
+        <Authors>Expie-UwU, neon, hydrogen, helium (based on BeatSaberPlus by HardCPP)</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>SteamMP Suite SDK for Beat Saber 1.47.0 (based on open-source BeatSaberPlus).</Description>

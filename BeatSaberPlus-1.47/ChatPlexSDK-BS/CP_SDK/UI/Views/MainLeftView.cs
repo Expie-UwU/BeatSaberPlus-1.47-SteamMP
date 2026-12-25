@@ -17,7 +17,7 @@ namespace CP_SDK.UI.Views
                 Templates.TitleBar("Information"),
 
                 Templates.ScrollableInfos(50,
-                    XUIText.Make($"<b>Welcome to {FlowCoordinators.MainFlowCoordinator.Instance().Title}</b>\nBeat Saber 1.47.0 Co-op & Tweaks Suite\nBy Expie-UwU, neon & hydrogen\n\n<color=#AAAAAA>Based on open-source BeatSaberPlus (MIT)</color>")
+                    XUIText.Make($"<b>Welcome to {FlowCoordinators.MainFlowCoordinator.Instance().Title}</b>\nBeat Saber 1.47.0 Co-op & Tweaks Suite\nBy Expie-UwU, neon, hydrogen & helium\n\n<color=#AAAAAA>Based on open-source BeatSaberPlus (MIT)</color>")
                         .SetAlign(TMPro.TextAlignmentOptions.CaplineLeft)
                 ),
 
