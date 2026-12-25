@@ -31,3 +31,4 @@ BSIPA is **no longer bundled** in this repository or releases — use official *
 
 - **Authors of SteamMultiplayer & 1.47.0 Port:** neon, hydrogen
 - Based on [BeatSaberPlus](https://github.com/hardcpp/BeatSaberPlus) by **hardcpp** and [Camera2](https://github.com/kinsi55/CS_BeatSaber_Camera2) by **kinsi55**. Original `LICENSE` files are preserved in their respective subdirectories.
+- Lobby & countdown UI sound effects (CC0 1.0 Public Domain): [Click & Chime Free](https://github.com/DAJabonite/click-and-chime-free) by **Angelo Jabonite**.

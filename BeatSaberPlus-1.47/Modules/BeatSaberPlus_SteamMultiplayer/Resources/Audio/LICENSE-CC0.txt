@@ -1,0 +1,23 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 8 audio files in this directory (`chime_*.wav`) originate from
+"Click & Chime — 24 Free CC0 Cozy & Retro UI Sound Effects"
+by Angelo Jabonite (https://github.com/DAJabonite/click-and-chime-free).
+
+File mapping:
+- chime_tick.wav       <- kalimba_note_03.wav
+- chime_go.wav         <- celesta_confirm_03.wav
+- chime_cancel.wav     <- ui_cancel_descend_12.wav
+- chime_start_req.wav  <- bell_quest_04.wav
+- chime_join.wav       <- bubble_pop_up_02.wav
+- chime_leave.wav      <- bubble_pop_drop_17.wav
+- chime_chat.wav       <- wood_tap_soft_02.wav
+- chime_ready.wav      <- ui_switch_on_02.wav
+
+License: Creative Commons CC0 1.0 Universal (Public Domain)
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+No copyrighted Beat Saber game audio assets are bundled in this repository.
+At runtime, SteamMP_Multiplayer optionally reuses Beat Saber's own loaded
+`BasicUIAudioManager` click sound and `MultiplayerLobbyGong` clip directly
+from game memory, falling back to the embedded CC0 WAV clips above.
