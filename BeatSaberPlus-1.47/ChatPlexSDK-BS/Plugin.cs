@@ -97,7 +97,7 @@ namespace ChatPlexSDK_BS
                 /// Register mod button
                 if (CP_SDK.ChatPlexSDK.GetModules().Any(x => x.Type == CP_SDK.EIModuleBaseType.Integrated))
                 {
-                    CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.OverrideTitle("BeatSaberPlus");
+                    CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.OverrideTitle("SteamMP Suite");
 
                     CP_SDK.ChatPlexSDK.Logger.Debug("Adding menu button.");
 
@@ -196,7 +196,7 @@ namespace ChatPlexSDK_BS
             protected override void OnViewCreation()
             {
                 CP_SDK.XUI.Templates.FullRectLayout(
-                    CP_SDK.XUI.Templates.TitleBar("BeatSaber+"),
+                    CP_SDK.XUI.Templates.TitleBar("SteamMP Suite"),
                     CP_SDK.XUI.XUIPrimaryButton.Make("Mod Menu", () => m_OpenModMenu?.Invoke()),
                     CP_SDK.XUI.XUISecondaryButton.Make("Steam Multiplayer", () => m_OpenSteamMP?.Invoke())
                         .Bind(ref m_SteamMPBtn),
@@ -436,7 +436,7 @@ namespace ChatPlexSDK_BS
                 var l_SteamMP = l_Modules.FirstOrDefault(x => x.Name == "Steam Multiplayer");
                 var l_Camera2 = l_Modules.FirstOrDefault(x => x.Name == "Camera2");
 
-                var l_ModBtn = l_Ctor.Invoke(new object[] { "BeatSaberPlus", "Open BeatSaberPlus Mod Menu", new Action(OnModButtonPressed), true });
+                var l_ModBtn = l_Ctor.Invoke(new object[] { "SteamMP Suite", "Open SteamMP 1.47 Mod Suite Menu", new Action(OnModButtonPressed), true });
                 l_RegisterMethod.Invoke(l_CurrentInstance, new[] { l_ModBtn });
                 m_BSMLButtons.Add(l_ModBtn);
 
@@ -464,7 +464,7 @@ namespace ChatPlexSDK_BS
                     m_ModMenuRoot.gameObject.SetActive(false);
 
                 RefreshBSMLMenuButtons();
-                CP_SDK.ChatPlexSDK.Logger.Info("[ChatPlexSDK_BS] Registered BeatSaberPlus buttons in native BSML MODS tab.");
+                CP_SDK.ChatPlexSDK.Logger.Info("[ChatPlexSDK_BS] Registered SteamMP Suite buttons in native BSML MODS tab.");
                 return true;
             }
             catch (Exception l_Ex)

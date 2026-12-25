@@ -17,16 +17,13 @@ namespace CP_SDK.UI.Views
                 Templates.TitleBar("Information"),
 
                 Templates.ScrollableInfos(50,
-                    XUIText.Make($"<b>Welcome to {FlowCoordinators.MainFlowCoordinator.Instance().Title}</b>\nMabe by HardCPP!")
+                    XUIText.Make($"<b>Welcome to {FlowCoordinators.MainFlowCoordinator.Instance().Title}</b>\nBeat Saber 1.47.0 Co-op & Tweaks Suite\nBy Expie-UwU, neon & hydrogen\n\n<color=#AAAAAA>Based on open-source BeatSaberPlus (MIT)</color>")
                         .SetAlign(TMPro.TextAlignmentOptions.CaplineLeft)
                 ),
 
                 Templates.ExpandedButtonsLine(
-                    XUIPrimaryButton.Make("Documentation", OnDocumentationButton),
-                    XUIPrimaryButton.Make("Discord", OnDiscordButton)
-                ),
-                Templates.ExpandedButtonsLine(
-                    XUISecondaryButton.Make("Donate - Patreon", OnDonateButton)
+                    XUIPrimaryButton.Make("GitHub", OnGitHubButton),
+                    XUISecondaryButton.Make("Releases", OnReleasesButton)
                 )
             )
             .SetBackground(true, null, true)
@@ -37,32 +34,20 @@ namespace CP_SDK.UI.Views
         ////////////////////////////////////////////////////////////////////////////
 
         /// <summary>
-        /// Documentation button
+        /// Open GitHub repository
         /// </summary>
-        private void OnDocumentationButton()
+        private void OnGitHubButton()
         {
             ShowMessageModal("URL opened in your web browser.");
-            Application.OpenURL("https://github.com/hardcpp/BeatSaberPlus/wiki");
+            Application.OpenURL("https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP");
         }
         /// <summary>
-        /// Go to discord
+        /// Open GitHub releases page
         /// </summary>
-        private void OnDiscordButton()
+        private void OnReleasesButton()
         {
             ShowMessageModal("URL opened in your web browser.");
-            Application.OpenURL("https://discord.chatplex.org");
-        }
-
-        ////////////////////////////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////////////////////////////
-
-        /// <summary>
-        /// Go to donate
-        /// </summary>
-        private void OnDonateButton()
-        {
-            ShowMessageModal("URL opened in your web browser.");
-            Application.OpenURL("https://donate.chatplex.org");
+            Application.OpenURL("https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP/releases");
         }
     }
 }

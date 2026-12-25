@@ -5,18 +5,17 @@
     <PropertyGroup>
         <PluginId>BeatSaberPlus_SteamMultiplayer</PluginId>
         <PluginName>BeatSaberPlus_SteamMultiplayer</PluginName>
-        <Authors>BeatSaberPlus Community</Authors>
+        <Authors>Expie-UwU, neon, hydrogen</Authors>
         <Version>1.5.0</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>Steam Lobbies and P2P Multiplayer module for Beat Saber 1.47.0</Description>
         <ProjectHome>https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP</ProjectHome>
-        <DonateUrl>https://donate.chatplex.org</DonateUrl>
     </PropertyGroup>
 
     <!-- Plugin Dependencies -->
     <ItemGroup>
         <DependsOn Include="BSIPA" Version="^4.3.0" />
-        <DependsOn Include="ChatPlexSDK_BS" Version="^6.4.5" />
+        <DependsOn Include="ChatPlexSDK_BS" Version="^1.5.0" />
     </ItemGroup>
 
     <!-- Plugin Load Order -->

@@ -124,7 +124,7 @@ namespace CP_SDK
 
                 /// Init UI
                 UI.UISystem.Init();
-                UI.ModMenu.Register(new UI.ModButton(ProductName + "Plus", () => {
+                UI.ModMenu.Register(new UI.ModButton("SteamMP Suite", () => {
                     UI.FlowCoordinators.MainFlowCoordinator.Instance().Present(true);
                 }, ProductVersion));
             }

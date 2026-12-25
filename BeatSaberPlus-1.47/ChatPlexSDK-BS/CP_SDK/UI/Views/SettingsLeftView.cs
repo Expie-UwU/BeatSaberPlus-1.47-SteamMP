@@ -28,24 +28,21 @@ namespace CP_SDK.UI.Views
         /// </summary>
         protected override sealed void OnViewCreation()
         {
-            var l_Bytes     = Misc.Resources.FromRelPath(Assembly.GetExecutingAssembly(), "CP_SDK._Resources.ChatPlexLogoTransparent.png");
-            var l_Sprite    = Unity.SpriteU.CreateFromRaw(l_Bytes);
-
             Templates.FullRectLayout(
-                Templates.TitleBar("BeatSaber+ Status"),
+                Templates.TitleBar("SteamMP Status"),
 
-                XUIPrimaryButton.Make("")
-                    .SetBackgroundSprite(null)
-                    .SetIconSprite(l_Sprite)
-                    .SetWidth(52)
-                    .SetHeight(52),
+                XUIText.Make($"<b>SteamMP Suite v{ChatPlexSDK.ProductVersion}</b>")
+                    .SetFontSize(4.2f)
+                    .SetAlign(TMPro.TextAlignmentOptions.Center),
 
                 XUIText.Make("Local & Steam P2P Mode")
                     .SetColor(Color.green)
+                    .SetAlign(TMPro.TextAlignmentOptions.Center)
                     .Bind(ref m_StatusText),
 
-                XUIText.Make("Streaming / Twitch auth disabled")
+                XUIText.Make("Zero cloud / Twitch auth")
                     .SetColor(Color.gray)
+                    .SetAlign(TMPro.TextAlignmentOptions.Center)
                     .Bind(ref m_SubscriptionText)
             )
             .SetBackground(true, null, true)
