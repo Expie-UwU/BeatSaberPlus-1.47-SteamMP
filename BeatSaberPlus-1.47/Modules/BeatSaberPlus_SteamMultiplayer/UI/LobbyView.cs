@@ -127,7 +127,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     {
                         string l_Players = string.IsNullOrEmpty(l_E.PlayersText) ? "?/?" : l_E.PlayersText;
                         string l_State = string.IsNullOrEmpty(l_E.State) ? "Lobby" : l_E.State;
-                        l_Label = $"[BSMP] {l_Host} ({l_Players}) - {l_Song} [{l_State}]";
+                        var l_VerStatus = l_Lobby != null ? l_Lobby.GetFriendLobbyVersionStatus(l_E) : EMemberVersionStatus.Unknown;
+                        string l_VerTag = l_VerStatus == EMemberVersionStatus.Older
+                            ? " <color=#FF5555>[OLD VER]</color>"
+                            : (l_VerStatus == EMemberVersionStatus.Newer
+                                ? " <color=#FFAA33>[NEW VER]</color>"
+                                : (string.IsNullOrEmpty(l_E.ModVersion) ? string.Empty : $" v{ScoreFormatHelper.EscapeTMP(l_E.ModVersion)}"));
+                        l_Label = $"[BSMP] {l_Host} ({l_Players}){l_VerTag} - {l_Song} [{l_State}]";
                     }
                     else
                     {
@@ -197,6 +203,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
+        private XUIHLayout m_UpdateBanner;
+        private XUIText m_UpdateBannerText;
+        private bool m_UpdateBannerDismissed;
+
         private XUIText m_StatusText;
         private XUIImage m_SongCover;
         private XUIText m_SongText;
@@ -239,7 +249,36 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewCreation()
         {
             Templates.FullRectLayoutMainView(
-                Templates.TitleBar("Steam Multiplayer (Co-op / P2P)"),
+                Templates.TitleBar($"Steam Multiplayer v{SteamLobbyManager.LocalModVersion}"),
+
+                XUIHLayout.Make(
+                    XUIVLayout.Make(
+                        XUIText.Make("")
+                            .SetAlign(TextAlignmentOptions.MidlineLeft)
+                            .SetFontSize(2.65f)
+                            .SetOverflowMode(TextOverflowModes.Ellipsis)
+                            .SetWrapping(false)
+                            .Bind(ref m_UpdateBannerText)
+                    )
+                    .SetWidth(100f)
+                    .SetPadding(0),
+
+                    XUISecondaryButton.Make("Open GitHub", OnOpenUpdateUrlClicked)
+                        .SetFontSize(2.45f)
+                        .SetWidth(20f)
+                        .SetHeight(4.0f),
+
+                    XUISecondaryButton.Make("Hide", OnHideUpdateBannerClicked)
+                        .SetFontSize(2.45f)
+                        .SetWidth(12f)
+                        .SetHeight(4.0f)
+                )
+                .SetWidth(138f)
+                .SetHeight(4.6f)
+                .SetPadding(0)
+                .SetSpacing(1.5f)
+                .SetBackground(true, new Color(0.42f, 0.25f, 0.04f, 0.88f), true)
+                .Bind(ref m_UpdateBanner),
 
                 XUIText.Make("Status: Initializing...")
                     .SetAlign(TextAlignmentOptions.Center)
@@ -300,7 +339,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     XUIPrimaryButton.Make("Rematch", OnRematchClicked).SetHeight(6.2f).Bind(ref m_RematchBtn)
                 ).SetPadding(0).SetSpacing(2f),
 
-                Templates.ScrollableInfos(13f,
+                Templates.ScrollableInfos(11.5f,
                     XUIText.Make("Create a lobby and invite your friend via Steam!")
                         .SetAlign(TextAlignmentOptions.TopLeft)
                         .SetFontSize(2.95f)
@@ -323,6 +362,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             .SetBackground(true, null, true)
             .BuildUI(transform);
 
+            m_UpdateBanner?.SetActive(false);
             RefreshUI();
         }
 
@@ -334,7 +374,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 CGroup.blocksRaycasts = true;
 
             SubscribeLobbyEvents();
+            GitHubUpdateChecker.OnUpdateStatusChanged += OnUpdateStatusChanged;
+            GitHubUpdateChecker.CheckForUpdatesIfNeeded();
             SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies();
+            RefreshUpdateBanner();
             RefreshUI();
             SteamMultiplayer.Instance?.RefreshAvatarMenuVisibility();
 
@@ -354,6 +397,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewDeactivation()
         {
             m_IsActivated = false;
+            GitHubUpdateChecker.OnUpdateStatusChanged -= OnUpdateStatusChanged;
             UnsubscribeLobbyEvents();
             CloseAllModals();
             if (CGroup != null)
@@ -364,7 +408,51 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         protected override sealed void OnViewDestruction()
         {
+            GitHubUpdateChecker.OnUpdateStatusChanged -= OnUpdateStatusChanged;
             UnsubscribeLobbyEvents();
+        }
+
+        private void OnUpdateStatusChanged()
+        {
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                RefreshUpdateBanner();
+                RefreshChat();
+            });
+        }
+
+        private void RefreshUpdateBanner()
+        {
+            if (m_UpdateBanner == null || m_UpdateBanner.Element == null)
+                return;
+
+            bool l_Show = GitHubUpdateChecker.IsUpdateAvailable && !m_UpdateBannerDismissed;
+            m_UpdateBanner.SetActive(l_Show);
+            if (l_Show && m_UpdateBannerText != null && m_UpdateBannerText.Element != null)
+            {
+                m_UpdateBannerText.SetText($"<color=#FFD54F><b>[!] Update available: {ScoreFormatHelper.EscapeTMP(GitHubUpdateChecker.LatestVersionTag)}</b></color> (current: v{SteamLobbyManager.LocalModVersion})");
+            }
+        }
+
+        private void OnOpenUpdateUrlClicked()
+        {
+            string l_Url = GitHubUpdateChecker.ReleaseUrl;
+            if (string.IsNullOrEmpty(l_Url))
+                l_Url = GitHubUpdateChecker.DefaultReleasePageUrl;
+
+            SteamLobbyManager.SetClipboardText(l_Url);
+            try { Application.OpenURL(l_Url); } catch { }
+
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            l_Lobby?.SetStatusMessage("Opened GitHub release URL (also copied to clipboard).");
+
+            RefreshUI();
+        }
+
+        private void OnHideUpdateBannerClicked()
+        {
+            m_UpdateBannerDismissed = true;
+            m_UpdateBanner?.SetActive(false);
         }
 
         private void SubscribeLobbyEvents()
@@ -500,6 +588,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 bool l_CanSelectSong = l_InLobby && (l_IsHost || SMConfig.Instance.AllowClientSongSelect);
                 bool l_FreeDiff = l_InLobby && l_Lobby.FreeDifficulty;
                 var l_Mods = l_Lobby.Modifiers;
+
+                RefreshUpdateBanner();
 
                 string l_RoleTag = l_InLobby ? (l_IsHost ? " [HOST]" : " [CLIENT]") : string.Empty;
                 string l_FreeDiffTag = l_FreeDiff ? " <color=#55FF88>[FREE DIFF]</color>" : string.Empty;
@@ -870,13 +960,26 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 })
                 .ToList();
 
-            if (l_MissingSong.Count > 0 || l_MissingReqs.Count > 0)
+            var l_VersionMismatch = l_Snapshot
+                .Select(m => (Member: m, Status: l_Lobby.GetMemberVersionStatus(m)))
+                .Where(x => x.Status == EMemberVersionStatus.Older || x.Status == EMemberVersionStatus.Newer)
+                .Select(x =>
+                {
+                    string l_Name = ScoreFormatHelper.EscapeTMP(x.Member.Name);
+                    string l_Tag = x.Status == EMemberVersionStatus.Older ? "[OLD VER]" : "[NEW VER]";
+                    return $"{l_Name} {l_Tag}";
+                })
+                .ToList();
+
+            if (l_MissingSong.Count > 0 || l_MissingReqs.Count > 0 || l_VersionMismatch.Count > 0)
             {
                 var l_WarnSB = new StringBuilder();
                 if (l_MissingSong.Count > 0)
                     l_WarnSB.AppendLine($"Missing song for: {string.Join(", ", l_MissingSong)}");
                 if (l_MissingReqs.Count > 0)
                     l_WarnSB.AppendLine($"[!] Missing map requirements for: {string.Join(", ", l_MissingReqs)}");
+                if (l_VersionMismatch.Count > 0)
+                    l_WarnSB.AppendLine($"[!] Version mismatch: {string.Join(", ", l_VersionMismatch)}");
                 l_WarnSB.Append("Start match anyway?");
 
                 ShowConfirmationModal(

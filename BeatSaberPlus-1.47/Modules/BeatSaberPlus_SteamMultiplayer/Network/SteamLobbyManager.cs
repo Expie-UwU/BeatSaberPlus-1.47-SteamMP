@@ -8,6 +8,14 @@ using System.Threading.Tasks;
 
 namespace ChatPlexMod_SteamMultiplayer.Network
 {
+    internal enum EMemberVersionStatus
+    {
+        Unknown = 0,
+        Match = 1,
+        Older = 2,
+        Newer = 3
+    }
+
     internal class LobbyMemberState
     {
         public CSteamID SteamId { get; set; }
@@ -37,6 +45,10 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public float SongTimeScale { get; set; } = 1.0f;
         public AvatarSkinPacket AvatarSkin { get; set; }
         public string AvatarSkinSignature { get; set; }
+        public string ModVersion { get; set; } = string.Empty;
+        public int ProtocolVersion { get; set; } = -1; // -1 = unknown, 0 = legacy <1.4.1, >0 = protocol
+        public float JoinedLocalTime { get; set; }
+        public bool VersionMismatchNotified { get; set; }
     }
 
     internal class FriendLobbyEntry
@@ -49,6 +61,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public string PlayersText { get; set; }
         public string State { get; set; } = "Lobby";
         public string ModVersion { get; set; } = string.Empty;
+        public int ProtocolVersion { get; set; } = -1;
         public bool IsBsmpLobby { get; set; }
         public bool MetadataLoaded { get; set; }
     }
@@ -92,6 +105,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private const string KeyInGame = "bsp_ingame";
         private const string KeyMemberDifficulty = "bsp_my_diff";
         private const string KeyMemberMissingReqs = "bsp_missing_reqs";
+        private const string KeyMemberModVersion = "bsp_mod_ver";
+        private const string KeyMemberProtocol = "bsp_proto";
         private const string KeyModifiers = "bsp_mods";
         private const string KeyAvatarSkin = "bsp_avatar";
         private const string KeyCountdown = "bsmp_countdown";
@@ -99,11 +114,28 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         // Public discovery / Friends Lobby Browser metadata keys
         private const string KeyBsmpMod = "bsmp_mod";
         private const string KeyBsmpVer = "bsmp_ver";
+        private const string KeyBsmpProto = "bsmp_proto";
         private const string KeyBsmpHost = "bsmp_host";
         private const string KeyBsmpPlayers = "bsmp_players";
         private const string KeyBsmpState = "bsmp_state";
         private const string KeyBsmpSong = "bsmp_song";
-        private const string ProtocolVersion = "1.4";
+
+        public const int LocalProtocolVersion = 14;
+        public static readonly string LocalModVersion = ResolveLocalModVersion();
+        private const float VersionGraceSeconds = 4.5f;
+
+        private static string ResolveLocalModVersion()
+        {
+            try
+            {
+                var l_Ver = typeof(SteamLobbyManager).Assembly.GetName().Version;
+                if (l_Ver != null)
+                    return $"{l_Ver.Major}.{l_Ver.Minor}.{Math.Max(0, l_Ver.Build)}";
+            }
+            catch { }
+
+            return "1.4.1";
+        }
 
         private const int MaxChatMessages = 50;
 
@@ -121,6 +153,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private Callback<LobbyDataUpdate_t> m_LobbyDataUpdate;
         private bool m_CallbacksRegistered;
         private bool m_SongsLoadedSubscribed;
+        private bool m_UpdateSubscribed;
+        private bool m_UpdateChatNotifiedForLobby;
 
         private readonly Dictionary<ulong, LobbyMemberState> m_Members = new Dictionary<ulong, LobbyMemberState>();
         private readonly Dictionary<ulong, FriendLobbyEntry> m_FriendLobbies = new Dictionary<ulong, FriendLobbyEntry>();
@@ -224,7 +258,91 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CP_SDK_BS.Game.Levels.OnSongsLoaded += OnSongsLoadedHandler;
             }
 
+            if (!m_UpdateSubscribed)
+            {
+                m_UpdateSubscribed = true;
+                GitHubUpdateChecker.OnUpdateStatusChanged += OnGitHubUpdateStatusChanged;
+            }
+
             EnsureInitialized();
+        }
+
+        private void OnGitHubUpdateStatusChanged()
+        {
+            if (IsInLobby)
+                MaybePostUpdateChatLine();
+        }
+
+        private void MaybePostUpdateChatLine()
+        {
+            if (!IsInLobby || m_UpdateChatNotifiedForLobby || !GitHubUpdateChecker.IsUpdateAvailable)
+                return;
+
+            m_UpdateChatNotifiedForLobby = true;
+            AppendChatMessage($"[Update] New version {GitHubUpdateChecker.LatestVersionTag} is available on GitHub (current: v{LocalModVersion}).");
+        }
+
+        public EMemberVersionStatus GetMemberVersionStatus(LobbyMemberState p_Member)
+        {
+            if (p_Member == null)
+                return EMemberVersionStatus.Unknown;
+
+            if (SteamAPI.IsSteamRunning() && p_Member.SteamId == SteamUser.GetSteamID())
+                return EMemberVersionStatus.Match;
+
+            if (p_Member.ProtocolVersion > 0)
+            {
+                if (p_Member.ProtocolVersion == LocalProtocolVersion)
+                    return EMemberVersionStatus.Match;
+                return p_Member.ProtocolVersion < LocalProtocolVersion
+                    ? EMemberVersionStatus.Older
+                    : EMemberVersionStatus.Newer;
+            }
+
+            if (p_Member.ProtocolVersion == 0)
+                return EMemberVersionStatus.Older;
+
+            if (p_Member.JoinedLocalTime > 0f && (UnityEngine.Time.realtimeSinceStartup - p_Member.JoinedLocalTime) >= VersionGraceSeconds)
+                return EMemberVersionStatus.Older;
+
+            return EMemberVersionStatus.Unknown;
+        }
+
+        public EMemberVersionStatus GetFriendLobbyVersionStatus(FriendLobbyEntry p_Entry)
+        {
+            if (p_Entry == null || !p_Entry.IsBsmpLobby || !p_Entry.MetadataLoaded)
+                return EMemberVersionStatus.Unknown;
+
+            if (p_Entry.ProtocolVersion > 0)
+            {
+                if (p_Entry.ProtocolVersion == LocalProtocolVersion)
+                    return EMemberVersionStatus.Match;
+                return p_Entry.ProtocolVersion < LocalProtocolVersion
+                    ? EMemberVersionStatus.Older
+                    : EMemberVersionStatus.Newer;
+            }
+
+            return EMemberVersionStatus.Older;
+        }
+
+        private bool TryNotifyVersionMismatch(LobbyMemberState p_Member)
+        {
+            if (p_Member == null || p_Member.VersionMismatchNotified)
+                return false;
+
+            var l_Status = GetMemberVersionStatus(p_Member);
+            if (l_Status != EMemberVersionStatus.Older && l_Status != EMemberVersionStatus.Newer)
+                return false;
+
+            p_Member.VersionMismatchNotified = true;
+            string l_Name = string.IsNullOrEmpty(p_Member.Name) ? "Player" : p_Member.Name;
+            string l_VerLabel = !string.IsNullOrEmpty(p_Member.ModVersion) ? $" (v{p_Member.ModVersion})" : string.Empty;
+            if (l_Status == EMemberVersionStatus.Older)
+                AppendChatMessage($"[System] {l_Name}{l_VerLabel} is running an older mod version ([OLD VER]). Ask them to update to v{LocalModVersion}.");
+            else
+                AppendChatMessage($"[System] {l_Name}{l_VerLabel} is running a newer protocol ([NEW VER]). Please update your mod!");
+
+            return true;
         }
 
         private void OnSongsLoadedHandler()
@@ -286,6 +404,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             {
                 m_SongsLoadedSubscribed = false;
                 CP_SDK_BS.Game.Levels.OnSongsLoaded -= OnSongsLoadedHandler;
+            }
+
+            if (m_UpdateSubscribed)
+            {
+                m_UpdateSubscribed = false;
+                GitHubUpdateChecker.OnUpdateStatusChanged -= OnGitHubUpdateStatusChanged;
             }
 
             LeaveLobby();
@@ -505,7 +629,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     : (SelectedSong.SongName ?? "Unknown");
 
                 SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpMod, "1");
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpVer, ProtocolVersion);
+                SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpVer, LocalModVersion);
+                SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpProto, LocalProtocolVersion.ToString());
                 SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpHost, SteamFriends.GetPersonaName() ?? "Host");
                 SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpPlayers, $"{l_MemberCount}/{l_Limit}");
                 SteamMatchmaking.SetLobbyData(LobbyId, KeyBsmpState, l_AnyInGame ? "InGame" : "Lobby");
@@ -567,7 +692,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             return $"steam://joinlobby/620980/{LobbyId.m_SteamID}/{SteamUser.GetSteamID().m_SteamID}";
         }
 
-        private static void SetClipboardText(string p_Text)
+        internal static void SetClipboardText(string p_Text)
         {
             if (string.IsNullOrEmpty(p_Text))
                 return;
@@ -581,6 +706,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             catch
             {
             }
+        }
+
+        internal void SetStatusMessage(string p_Message)
+        {
+            StatusMessage = p_Message ?? string.Empty;
+            OnStateChanged?.Invoke();
         }
 
         public void CopyJoinLinkToClipboard()
@@ -831,6 +962,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_LastKnownOwner = CSteamID.Nil;
             m_WasHost = false;
             m_HasInitialMemberSync = false;
+            m_UpdateChatNotifiedForLobby = false;
             m_LastPingSentTime = 0f;
             LocalReady = false;
             LocalHasSong = true;
@@ -1204,7 +1336,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 InGame = LocalInGame,
                 SelectedDifficulty = LocalDifficulty,
                 HasMissingRequirements = LocalHasMissingRequirements,
-                MissingRequirements = LocalHasMissingRequirements ? LocalMissingRequirements.ToArray() : Array.Empty<string>()
+                MissingRequirements = LocalHasMissingRequirements ? LocalMissingRequirements.ToArray() : Array.Empty<string>(),
+                ModVersion = LocalModVersion,
+                ProtocolVersion = LocalProtocolVersion
             };
 
         public void SetInGame(bool p_InGame)
@@ -1883,6 +2017,38 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (IsInLobby && SteamAPI.IsSteamRunning())
             {
                 float l_Now = UnityEngine.Time.realtimeSinceStartup;
+                ulong l_LocalId = SteamUser.GetSteamID().m_SteamID;
+                bool l_VersionStateChanged = false;
+                List<LobbyMemberState> l_NewlyExpired = null;
+
+                lock (m_Lock)
+                {
+                    foreach (var l_Kv in m_Members)
+                    {
+                        var l_M = l_Kv.Value;
+                        if (l_Kv.Key == l_LocalId || l_M.ProtocolVersion >= 0 || l_M.VersionMismatchNotified)
+                            continue;
+
+                        if (l_M.JoinedLocalTime > 0f && (l_Now - l_M.JoinedLocalTime) >= VersionGraceSeconds)
+                        {
+                            if (l_NewlyExpired == null)
+                                l_NewlyExpired = new List<LobbyMemberState>();
+                            l_NewlyExpired.Add(l_M);
+                        }
+                    }
+                }
+
+                if (l_NewlyExpired != null)
+                {
+                    for (int l_I = 0; l_I < l_NewlyExpired.Count; ++l_I)
+                    {
+                        if (TryNotifyVersionMismatch(l_NewlyExpired[l_I]))
+                            l_VersionStateChanged = true;
+                    }
+                    if (l_VersionStateChanged)
+                        OnStateChanged?.Invoke();
+                }
+
                 if (l_Now - m_LastPingSentTime >= 2.0f)
                 {
                     m_LastPingSentTime = l_Now;
@@ -2497,6 +2663,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                 break;
                             bool l_ReadyChanged = false;
                             bool l_LeftGame = false;
+                            LobbyMemberState l_NotifyMember = null;
                             lock (m_Lock)
                             {
                                 if (m_Members.TryGetValue(p_Sender.m_SteamID, out var l_State))
@@ -2511,14 +2678,20 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                     l_State.MissingRequirements = l_Pkt.MissingRequirements != null
                                         ? new List<string>(l_Pkt.MissingRequirements)
                                         : new List<string>();
+                                    l_State.ProtocolVersion = l_Pkt.ProtocolVersion;
+                                    if (!string.IsNullOrEmpty(l_Pkt.ModVersion))
+                                        l_State.ModVersion = l_Pkt.ModVersion;
                                     if (!l_Pkt.InGame)
                                     {
                                         l_State.IsPaused = false;
                                         l_State.Quit = false;
                                     }
                                     l_State.LastPacketTime = UnityEngine.Time.realtimeSinceStartup;
+                                    l_NotifyMember = l_State;
                                 }
                             }
+                            if (l_NotifyMember != null)
+                                TryNotifyVersionMismatch(l_NotifyMember);
                             if (l_ReadyChanged)
                                 PlaySoundCue(ESoundCue.ReadyChanged);
                             if (l_LeftGame)
@@ -3097,6 +3270,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_LastKnownOwner = SteamUser.GetSteamID();
             m_WasHost = true;
             m_HasInitialMemberSync = false;
+            m_UpdateChatNotifiedForLobby = false;
             m_LastPingSentTime = 0f;
             LocalReady = true;
             LocalDifficulty = -1;
@@ -3105,12 +3279,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyInGame, "0");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberDifficulty, "-1");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberMissingReqs, "0");
+            SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberModVersion, LocalModVersion);
+            SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberProtocol, LocalProtocolVersion.ToString());
             SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, "0");
             StatusMessage = "Lobby created! Invite a Steam friend.";
             RefreshMembers();
             PublishHostDiscoveryMetadata();
             UpdateRichPresence();
             m_HasInitialMemberSync = true;
+            GitHubUpdateChecker.CheckForUpdatesIfNeeded();
+            MaybePostUpdateChatLine();
             SteamMultiplayer.NotifyCamera2StateChanged();
         }
 
@@ -3142,6 +3320,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_LastKnownOwner = SteamMatchmaking.GetLobbyOwner(LobbyId);
             m_WasHost = IsHost;
             m_HasInitialMemberSync = false;
+            m_UpdateChatNotifiedForLobby = false;
             m_LastPingSentTime = 0f;
             LocalReady = IsHost;
             LocalDifficulty = -1;
@@ -3149,6 +3328,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyInGame, "0");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberDifficulty, "-1");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberMissingReqs, "0");
+            SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberModVersion, LocalModVersion);
+            SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberProtocol, LocalProtocolVersion.ToString());
             ReadLobbySongMetadata();
             StatusMessage = IsHost ? "Lobby ready (Host)" : "Joined friend's lobby";
             RefreshMembers();
@@ -3156,6 +3337,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             UpdateRichPresence();
             m_HasInitialMemberSync = true;
             OnLobbyEnteredWarmup();
+            GitHubUpdateChecker.CheckForUpdatesIfNeeded();
+            MaybePostUpdateChatLine();
             SteamMultiplayer.NotifyCamera2StateChanged();
         }
 
@@ -3210,6 +3393,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     {
                         string l_ModFlag = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpMod);
                         string l_Ver = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpVer);
+                        string l_ProtoStr = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpProto);
                         string l_Host = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpHost);
                         string l_Players = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpPlayers);
                         string l_State = SteamMatchmaking.GetLobbyData(l_QueryId, KeyBsmpState);
@@ -3219,6 +3403,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                         l_Entry.IsBsmpLobby = l_ModFlag == "1" || !string.IsNullOrEmpty(l_Song);
                         l_Entry.ModVersion = l_Ver ?? string.Empty;
+                        if (!string.IsNullOrEmpty(l_ProtoStr) && int.TryParse(l_ProtoStr, out int l_ParsedProto) && l_ParsedProto > 0)
+                            l_Entry.ProtocolVersion = l_ParsedProto;
+                        else if (l_Entry.IsBsmpLobby)
+                            l_Entry.ProtocolVersion = 0; // Legacy BSMP lobby without bsmp_proto
+                        else
+                            l_Entry.ProtocolVersion = -1;
                         l_Entry.HostName = !string.IsNullOrEmpty(l_Host) ? l_Host : (l_Entry.FriendName ?? "Host");
                         l_Entry.PlayersText = !string.IsNullOrEmpty(l_Players) ? l_Players : "?/?";
                         l_Entry.State = !string.IsNullOrEmpty(l_State) ? l_State : "Lobby";
@@ -3358,6 +3548,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             bool l_CurrentIsHost = IsHost;
             bool l_PromotedToHost = !m_WasHost && l_CurrentIsHost;
             m_WasHost = l_CurrentIsHost;
+            List<LobbyMemberState> l_MismatchToNotify = null;
 
             lock (m_Lock)
             {
@@ -3374,10 +3565,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     var l_InGameStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyInGame);
                     var l_MyDiffStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyMemberDifficulty);
                     var l_MissingReqsStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyMemberMissingReqs);
+                    var l_ModVerStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyMemberModVersion);
+                    var l_ProtoStr = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyMemberProtocol);
 
                     bool l_IsNew = !l_Old.TryGetValue(l_MemberId.m_SteamID, out var l_State);
                     if (l_IsNew)
                     {
+                        bool l_IsLocalMember = l_MemberId.m_SteamID == l_LocalId;
                         l_State = new LobbyMemberState
                         {
                             SteamId = l_MemberId,
@@ -3385,10 +3579,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             HasSong = string.IsNullOrEmpty(l_HasStr) || l_HasStr == "1",
                             InGame = l_InGameStr == "1",
                             SelectedDifficulty = int.TryParse(l_MyDiffStr, out var l_InitDiff) ? l_InitDiff : -1,
-                            HasMissingRequirements = l_MissingReqsStr == "1"
+                            HasMissingRequirements = l_MissingReqsStr == "1",
+                            JoinedLocalTime = UnityEngine.Time.realtimeSinceStartup,
+                            ModVersion = l_IsLocalMember ? LocalModVersion : string.Empty,
+                            ProtocolVersion = l_IsLocalMember ? LocalProtocolVersion : -1
                         };
                         l_Changed = true;
-                        if (l_MemberId.m_SteamID != l_LocalId)
+                        if (!l_IsLocalMember)
                             l_NewJoiners.Add(l_MemberId);
                     }
 
@@ -3400,6 +3597,18 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         ? l_ParsedDiff
                         : l_State.SelectedDifficulty;
                     bool l_MissingReqs = !string.IsNullOrEmpty(l_MissingReqsStr) ? l_MissingReqsStr == "1" : l_State.HasMissingRequirements;
+
+                    if (!string.IsNullOrEmpty(l_ModVerStr) && l_State.ModVersion != l_ModVerStr)
+                    {
+                        l_State.ModVersion = l_ModVerStr;
+                        l_Changed = true;
+                    }
+
+                    if (!string.IsNullOrEmpty(l_ProtoStr) && int.TryParse(l_ProtoStr, out int l_ParsedProto) && l_ParsedProto > 0 && l_State.ProtocolVersion != l_ParsedProto)
+                    {
+                        l_State.ProtocolVersion = l_ParsedProto;
+                        l_Changed = true;
+                    }
 
                     var l_Name = SteamFriends.GetFriendPersonaName(l_MemberId);
                     bool l_IsHost = l_MemberId == l_Owner;
@@ -3421,6 +3630,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     l_State.InGame = l_InGame;
                     l_State.SelectedDifficulty = l_SelDiff;
                     l_State.HasMissingRequirements = l_MissingReqs;
+
+                    if (l_MemberId.m_SteamID != l_LocalId && !l_State.VersionMismatchNotified && l_State.ProtocolVersion >= 0 && l_State.ProtocolVersion != LocalProtocolVersion)
+                    {
+                        if (l_MismatchToNotify == null)
+                            l_MismatchToNotify = new List<LobbyMemberState>();
+                        l_MismatchToNotify.Add(l_State);
+                    }
 
                     var l_SkinJson = SteamMatchmaking.GetLobbyMemberData(LobbyId, l_MemberId, KeyAvatarSkin);
                     if (!string.IsNullOrEmpty(l_SkinJson) && l_SkinJson != l_State.AvatarSkinSignature)
@@ -3554,6 +3770,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         }, true);
                     }
                 }
+            }
+
+            if (l_MismatchToNotify != null)
+            {
+                for (int l_I = 0; l_I < l_MismatchToNotify.Count; ++l_I)
+                    TryNotifyVersionMismatch(l_MismatchToNotify[l_I]);
             }
 
             if (m_HasInitialMemberSync)

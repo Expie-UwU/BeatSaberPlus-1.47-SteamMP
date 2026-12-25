@@ -333,8 +333,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                     string l_Map = l_M.HasSong ? "<color=#55FF55>[MAP]</color>" : "<color=#FF5555>[NO MAP]</color>";
                     string l_ReqBadge = l_M.HasMissingRequirements ? " <color=#FF5555>[REQ!]</color>" : string.Empty;
+                    var l_VerStatus = l_Lobby.GetMemberVersionStatus(l_M);
+                    string l_VerBadge = l_VerStatus == EMemberVersionStatus.Older
+                        ? " <color=#FF5555>[OLD VER]</color>"
+                        : (l_VerStatus == EMemberVersionStatus.Newer ? " <color=#FFAA33>[NEW VER]</color>" : string.Empty);
 
-                    l_Row.InfoText?.SetText($"{l_Role} <b>{l_SafeName}</b>{l_Ping}{l_DiffBadge} {l_State} {l_Map}{l_ReqBadge}");
+                    l_Row.InfoText?.SetText($"{l_Role} <b>{l_SafeName}</b>{l_Ping}{l_DiffBadge} {l_State} {l_Map}{l_ReqBadge}{l_VerBadge}");
 
                     if (l_Row.HideBtn != null)
                     {

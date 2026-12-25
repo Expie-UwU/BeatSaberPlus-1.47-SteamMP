@@ -323,6 +323,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public int SelectedDifficulty { get; set; } = -1;
         public bool HasMissingRequirements { get; set; }
         public string[] MissingRequirements { get; set; }
+        public string ModVersion { get; set; }
+        public int ProtocolVersion { get; set; }
     }
 
     internal class SongSelectPacket

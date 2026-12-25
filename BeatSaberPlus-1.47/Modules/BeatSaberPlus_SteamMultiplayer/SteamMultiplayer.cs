@@ -323,6 +323,8 @@ namespace ChatPlexMod_SteamMultiplayer
                 Transport = null;
             }
 
+            GitHubUpdateChecker.Shutdown();
+
             DestroyHUD();
             DestroyBanner();
             CP_SDK.UI.UISystem.DestroyUI(ref m_PlayersResultsView);
