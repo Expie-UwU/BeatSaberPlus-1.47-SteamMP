@@ -21,10 +21,16 @@ namespace BeatSaberPlus_GameTweaker.Patches
     /// <summary>
     /// StandardLevelDetailView patcher
     /// </summary>
-    [HarmonyPatch(typeof(StandardLevelDetailView))]
-    [HarmonyPatch(nameof(StandardLevelDetailView.SetContent))]
+    [HarmonyPatch]
     internal class PStandardLevelDetailView : StandardLevelDetailView
     {
+        internal static MethodBase TargetMethod()
+        {
+            return typeof(StandardLevelDetailView)
+                .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == nameof(StandardLevelDetailView.SetContent)
+                    && m.GetParameters().Any(p => p.ParameterType == typeof(BeatmapLevel)));
+        }
         /// <summary>
         /// StandardLevelDetailView instance
         /// </summary>

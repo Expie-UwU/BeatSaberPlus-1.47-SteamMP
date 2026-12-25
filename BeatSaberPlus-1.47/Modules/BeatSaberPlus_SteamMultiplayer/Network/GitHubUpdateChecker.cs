@@ -205,7 +205,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (string.IsNullOrEmpty(l_Text))
                 return false;
 
-            string[] l_Parts = l_Text.Split('.');
+            string[] l_Parts = l_Text.Split(new[] { '.' });
             if (l_Parts.Length == 2)
                 l_Text = $"{l_Parts[0]}.{l_Parts[1]}.0";
             else if (l_Parts.Length > 3)

@@ -45,21 +45,28 @@ namespace Camera2.HarmonyPatches {
 		//TODO: remove next version
 		public static readonly bool isSiraSettingLocalPostionYes = SiraUtilSimpleCameraController != null && SiraUtilSimpleCameraController.HVersion > new Hive.Versioning.Version("3.0.5");
 
-		static bool Prepare() => SiraUtilSimpleCameraController != null;
+		static MethodBase s_ResolvedTarget = null;
+		static bool s_DidResolveTarget = false;
 
-		static MethodBase TargetMethod() {
-			var x = SiraUtilSimpleCameraController.Assembly.GetType("SiraUtil.Tools.FPFC.SimpleCameraController");
+		static MethodBase ResolveSiraTarget() {
+			if(s_DidResolveTarget)
+				return s_ResolvedTarget;
 
-			var y = x?.GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance);
-			FIELD_SimpleCameraController_AllowInput = x?.GetProperty("AllowInput");
-
-			foundSiraToggle = y != null && FIELD_SimpleCameraController_AllowInput != null;
-
-			if(!foundSiraToggle)
+			s_DidResolveTarget = true;
+			if(SiraUtilSimpleCameraController == null)
 				return null;
 
-			return y;
+			var x = SiraUtilSimpleCameraController.Assembly.GetType("SiraUtil.Tools.FPFC.SimpleCameraController");
+			var y = x?.GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance);
+			FIELD_SimpleCameraController_AllowInput = x?.GetProperty("AllowInput");
+			foundSiraToggle = y != null && FIELD_SimpleCameraController_AllowInput != null;
+			s_ResolvedTarget = foundSiraToggle ? y : null;
+			return s_ResolvedTarget;
 		}
+
+		static bool Prepare() => ResolveSiraTarget() != null;
+
+		static MethodBase TargetMethod() => ResolveSiraTarget();
 
 		[HarmonyPatch(typeof(FirstPersonFlyingController), nameof(FirstPersonFlyingController.OnEnable))]
 		static class HookBasegameFPFC {
