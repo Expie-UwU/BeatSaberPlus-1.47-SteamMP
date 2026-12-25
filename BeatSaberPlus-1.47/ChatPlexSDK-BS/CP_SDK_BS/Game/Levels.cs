@@ -1,7 +1,9 @@
 ﻿using CP_SDK.Extensions;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,15 +17,128 @@ namespace CP_SDK_BS.Game
     /// </summary>
     public class Levels
     {
-        private static List<Action>                         m_ReloadSongsCallbacks = new List<Action>(10);
+        private static readonly object                                                      m_ReloadLock = new object();
+        private static List<Action>                                                         m_ReloadSongsCallbacks = new List<Action>(10);
+        private static bool                                                                 m_SongCoreHooked;
+        private static bool                                                                 m_PendingSongCoreRefresh;
+        private static bool                                                                 m_PendingSongCoreFullRefresh;
+
+        private static readonly ConcurrentDictionary<string, (long LastWriteTicks, Dictionary<string, List<string>> ReqsByDiff)> m_InfoDatRequirementsCache
+            = new ConcurrentDictionary<string, (long, Dictionary<string, List<string>>)>(StringComparer.OrdinalIgnoreCase);
 
         private static BeatmapCharacteristicCollection      m_BeatmapCharacteristicCollection;
         private static BeatmapLevelsModel                   m_BeatmapLevelsModel;
         private static CancellationTokenSource              m_GetLevelCancellationTokenSource;
-        private static CancellationTokenSource              m_GetLevelEntitlementStatusTokenSource;
         private static MenuTransitionsHelper                m_MenuTransitionsHelper;
         private static SimpleLevelStarter                   m_SimpleLevelStarter;
         private static PlayerDataModel                      m_PlayerDataModel;
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// Invoked on the Unity main thread when SongCore.Loader.SongsLoadedEvent fires OR when Levels.ReloadSongs completes
+        /// </summary>
+        public static event Action OnSongsLoaded;
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        /// <summary>
+        /// Initialize SongCore song-loaded event forwarding
+        /// </summary>
+        internal static void Init()
+        {
+            SongCoreBridge.Init();
+            EnsureSongCoreHooked();
+        }
+
+        private static void EnsureSongCoreHooked()
+        {
+            if (m_SongCoreHooked)
+                return;
+
+            lock (m_ReloadLock)
+            {
+                if (m_SongCoreHooked)
+                    return;
+
+                SongCoreBridge.OnSongsLoaded += OnSongCoreSongsLoaded;
+                m_SongCoreHooked = true;
+            }
+        }
+
+        private static void OnSongCoreSongsLoaded()
+        {
+            bool l_NeedsFollowUp = false;
+            bool l_FollowUpFull  = false;
+
+            lock (m_ReloadLock)
+            {
+                if (m_PendingSongCoreRefresh)
+                {
+                    l_NeedsFollowUp              = true;
+                    l_FollowUpFull               = m_PendingSongCoreFullRefresh;
+                    m_PendingSongCoreRefresh     = false;
+                    m_PendingSongCoreFullRefresh = false;
+                }
+            }
+
+            if (l_NeedsFollowUp && SongCoreBridge.RefreshSongs(l_FollowUpFull))
+            {
+                FireOnSongsLoaded();
+                return;
+            }
+
+            DrainReloadSongsCallbacks();
+            FireOnSongsLoaded();
+        }
+
+        private static void DrainReloadSongsCallbacks()
+        {
+            List<Action> l_Callbacks;
+            lock (m_ReloadLock)
+            {
+                if (m_ReloadSongsCallbacks.Count == 0)
+                    return;
+
+                l_Callbacks = new List<Action>(m_ReloadSongsCallbacks);
+                m_ReloadSongsCallbacks.Clear();
+            }
+
+            for (int l_I = 0; l_I < l_Callbacks.Count; ++l_I)
+            {
+                try
+                {
+                    l_Callbacks[l_I]?.Invoke();
+                }
+                catch (Exception l_Ex)
+                {
+                    CP_SDK.ChatPlexSDK.Logger.Error("[CP_SDK_BS.Game][Levels.ReloadSongs] Callback error:");
+                    CP_SDK.ChatPlexSDK.Logger.Error(l_Ex);
+                }
+            }
+        }
+
+        private static void FireOnSongsLoaded()
+        {
+            var l_Handlers = OnSongsLoaded;
+            if (l_Handlers == null)
+                return;
+
+            foreach (var l_Handler in l_Handlers.GetInvocationList())
+            {
+                try
+                {
+                    ((Action)l_Handler).Invoke();
+                }
+                catch (Exception l_Ex)
+                {
+                    CP_SDK.ChatPlexSDK.Logger.Error("[CP_SDK_BS.Game][Levels.OnSongsLoaded] Handler error:");
+                    CP_SDK.ChatPlexSDK.Logger.Error(l_Ex);
+                }
+            }
+        }
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -45,14 +160,41 @@ namespace CP_SDK_BS.Game
         /// <param name="p_Callback">On finish callback</param>
         public static void ReloadSongs(bool p_Full, Action p_Callback = null)
         {
+            EnsureSongCoreHooked();
+
             if (p_Callback != null)
             {
-                lock (m_ReloadSongsCallbacks)
+                lock (m_ReloadLock)
                     m_ReloadSongsCallbacks.Add(p_Callback);
             }
 
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(async () =>
             {
+                if (SongCoreBridge.IsAvailable)
+                {
+                    /// If SongCore is already scanning, queue a follow-up scan so newly extracted maps are not missed
+                    if (SongCoreBridge.AreSongsLoading)
+                    {
+                        lock (m_ReloadLock)
+                        {
+                            m_PendingSongCoreRefresh     = true;
+                            m_PendingSongCoreFullRefresh |= p_Full;
+                        }
+                        return;
+                    }
+
+                    if (SongCoreBridge.RefreshSongs(p_Full))
+                        return;
+
+                    /// Loader not constructed yet before initial menu load; callbacks will drain when initial SongsLoadedEvent fires
+                    if (!SongCoreBridge.IsLoaderReady && !SongCoreBridge.AreSongsLoaded)
+                        return;
+
+                    CP_SDK.ChatPlexSDK.Logger.Warning("[CP_SDK_BS.Game][Levels.ReloadSongs] SongCore RefreshSongs could not start in current scene; draining callbacks.");
+                    DrainReloadSongsCallbacks();
+                    return;
+                }
+
                 if (m_BeatmapLevelsModel == null)
                     m_BeatmapLevelsModel = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._beatmapLevelsModel != null)?._beatmapLevelsModel;
 
@@ -67,15 +209,8 @@ namespace CP_SDK_BS.Game
 
                 CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                 {
-                    List<Action> l_Callbacks;
-                    lock (m_ReloadSongsCallbacks)
-                    {
-                        l_Callbacks = new List<Action>(m_ReloadSongsCallbacks);
-                        m_ReloadSongsCallbacks.Clear();
-                    }
-
-                    foreach (var l_Current in l_Callbacks)
-                        l_Current();
+                    DrainReloadSongsCallbacks();
+                    FireOnSongsLoaded();
                 });
             });
         }
@@ -85,7 +220,94 @@ namespace CP_SDK_BS.Game
         /// <param name="p_Capability">Capability name</param>
         /// <returns>True or false</returns>
         public static bool HasMappingCapability(string p_Capability)
-            => false;
+        {
+            if (string.IsNullOrWhiteSpace(p_Capability))
+                return false;
+
+            if (SongCoreBridge.IsAvailable && SongCoreBridge.TryGetCapabilities(out var l_Caps) && l_Caps != null)
+            {
+                for (int l_I = 0; l_I < l_Caps.Count; ++l_I)
+                {
+                    if (string.Equals(l_Caps[l_I], p_Capability, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+
+                return false;
+            }
+
+            return HasMappingCapabilityFallback(p_Capability);
+        }
+
+        private static bool HasMappingCapabilityFallback(string p_Capability)
+        {
+            try
+            {
+                var l_Trimmed = p_Capability.Trim();
+                var l_Enabled = IPA.Loader.PluginManager.EnabledPlugins;
+                if (l_Enabled == null)
+                    return false;
+
+                string[] l_KnownPluginIds = null;
+                if (l_Trimmed.Equals("Noodle Extensions", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "NoodleExtensions", "Noodle Extensions" };
+                else if (l_Trimmed.Equals("Chroma", StringComparison.OrdinalIgnoreCase)
+                      || l_Trimmed.Equals("Chroma Lighting Events", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "Chroma" };
+                else if (l_Trimmed.StartsWith("Mapping Extensions", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "MappingExtensions", "Mapping Extensions" };
+                else if (l_Trimmed.Equals("Cinema", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "Cinema", "BeatSaberCinema" };
+                else if (l_Trimmed.Equals("Vivify", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "Vivify" };
+                else if (l_Trimmed.Equals("Heck", StringComparison.OrdinalIgnoreCase))
+                    l_KnownPluginIds = new[] { "Heck" };
+
+                string l_NormalizedCap = NormalizeToken(l_Trimmed);
+
+                foreach (var l_Plugin in l_Enabled)
+                {
+                    if (l_Plugin == null)
+                        continue;
+
+                    if (l_KnownPluginIds != null)
+                    {
+                        for (int l_I = 0; l_I < l_KnownPluginIds.Length; ++l_I)
+                        {
+                            if (string.Equals(l_Plugin.Id, l_KnownPluginIds[l_I], StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(l_Plugin.Name, l_KnownPluginIds[l_I], StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(l_NormalizedCap))
+                    {
+                        if (string.Equals(NormalizeToken(l_Plugin.Id), l_NormalizedCap, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(NormalizeToken(l_Plugin.Name), l_NormalizedCap, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        private static string NormalizeToken(string p_Value)
+        {
+            if (string.IsNullOrEmpty(p_Value))
+                return string.Empty;
+
+            var l_Chars = new char[p_Value.Length];
+            int l_Len = 0;
+            for (int l_I = 0; l_I < p_Value.Length; ++l_I)
+            {
+                char l_C = p_Value[l_I];
+                if (char.IsLetterOrDigit(l_C))
+                    l_Chars[l_Len++] = char.ToLowerInvariant(l_C);
+            }
+
+            return new string(l_Chars, 0, l_Len);
+        }
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -315,11 +537,20 @@ namespace CP_SDK_BS.Game
 
             if (m_BeatmapLevelsModel != null && m_BeatmapLevelsModel._entitlements != null)
             {
-                m_GetLevelEntitlementStatusTokenSource?.Cancel();
-                m_GetLevelEntitlementStatusTokenSource = new CancellationTokenSource();
-
-                var l_Token = m_GetLevelEntitlementStatusTokenSource.Token;
-                return await m_BeatmapLevelsModel._entitlements.GetLevelEntitlementStatusAsync(p_LevelID, l_Token) == EntitlementStatus.Owned;
+                try
+                {
+                    return await m_BeatmapLevelsModel._entitlements.GetLevelEntitlementStatusAsync(p_LevelID, CancellationToken.None).ConfigureAwait(false) == EntitlementStatus.Owned;
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+                catch (Exception l_Ex)
+                {
+                    CP_SDK.ChatPlexSDK.Logger.Error("[CP_SDK_BS.Game][Level.OwnDLCLevelByLevelID] Error:");
+                    CP_SDK.ChatPlexSDK.Logger.Error(l_Ex);
+                    return false;
+                }
             }
             else
                 CP_SDK.ChatPlexSDK.Logger.Error("[CP_SDK_BS.Game][Level.OwnDLCLevelByLevelID] Invalid AdditionalContentModel");
@@ -432,15 +663,178 @@ namespace CP_SDK_BS.Game
         /// <param name="p_BeatmapLevel">Input beatmap level</param>
         /// <param name="p_BeatmapCharacteristicSO">Desired BeatmapCharacteristicSO</param>
         /// <param name="p_BeatmapDifficulty">Desired BeatmapDifficulty</param>
-        /// <param name="p_CustomRequirements">OUT custom requirements</param>
-        /// <returns>true or false</returns>
+        /// <param name="p_CustomRequirements">OUT custom requirements (always non-null; non-empty when returning true)</param>
+        /// <returns>True when one or more custom requirements are declared for this difficulty</returns>
         public static bool TryGetCustomRequirementsFor( BeatmapLevel            p_BeatmapLevel,
                                                         BeatmapCharacteristicSO p_BeatmapCharacteristicSO,
                                                         BeatmapDifficulty       p_BeatmapDifficulty,
                                                         out List<string>        p_CustomRequirements)
         {
-            p_CustomRequirements = null;
+            p_CustomRequirements = new List<string>();
+            if (p_BeatmapLevel == null || p_BeatmapCharacteristicSO == null || !LevelID_IsCustom(p_BeatmapLevel.levelID))
+                return false;
+
+            if (SongCoreBridge.IsAvailable
+                && BeatmapLevel_TryGetBeatmapKey(p_BeatmapLevel, p_BeatmapCharacteristicSO, p_BeatmapDifficulty, out var l_BeatmapKey)
+                && SongCoreBridge.TryGetDifficultyRequirements(l_BeatmapKey, out var l_SongCoreReqs)
+                && l_SongCoreReqs != null)
+            {
+                if (l_SongCoreReqs.Count > 0)
+                {
+                    p_CustomRequirements = l_SongCoreReqs;
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (TryGetCustomRequirementsFromInfoDat(p_BeatmapLevel, p_BeatmapCharacteristicSO.serializedName, p_BeatmapDifficulty, out var l_DiskReqs)
+                && l_DiskReqs != null && l_DiskReqs.Count > 0)
+            {
+                p_CustomRequirements = l_DiskReqs;
+                return true;
+            }
+
             return false;
+        }
+
+        private static bool TryGetCustomRequirementsFromInfoDat(BeatmapLevel p_Level, string p_CharacteristicSerializedName, BeatmapDifficulty p_Difficulty, out List<string> p_Requirements)
+        {
+            p_Requirements = null;
+
+            try
+            {
+                if (!(p_Level.previewMediaData is FileSystemPreviewMediaData l_FSP))
+                    return false;
+
+                var l_MediaPath = !string.IsNullOrEmpty(l_FSP._previewAudioClipPath)
+                    ? l_FSP._previewAudioClipPath
+                    : l_FSP._coverSpritePath;
+
+                if (string.IsNullOrEmpty(l_MediaPath))
+                    return false;
+
+                var l_Folder = Path.GetDirectoryName(l_MediaPath);
+                if (string.IsNullOrEmpty(l_Folder) || !Directory.Exists(l_Folder))
+                    return false;
+
+                string l_InfoPath = Path.Combine(l_Folder, CustomLevelPathHelper.kStandardLevelInfoFilename);
+                if (!File.Exists(l_InfoPath))
+                {
+                    l_InfoPath = Path.Combine(l_Folder, "Info.dat");
+                    if (!File.Exists(l_InfoPath))
+                    {
+                        l_InfoPath = Path.Combine(l_Folder, "info.dat");
+                        if (!File.Exists(l_InfoPath))
+                            return false;
+                    }
+                }
+
+                long l_LastWrite = File.GetLastWriteTimeUtc(l_InfoPath).Ticks;
+                Dictionary<string, List<string>> l_Map;
+
+                if (m_InfoDatRequirementsCache.TryGetValue(l_InfoPath, out var l_Cached) && l_Cached.LastWriteTicks == l_LastWrite)
+                {
+                    l_Map = l_Cached.ReqsByDiff;
+                }
+                else
+                {
+                    l_Map = ParseInfoDatRequirements(l_InfoPath);
+                    m_InfoDatRequirementsCache[l_InfoPath] = (l_LastWrite, l_Map);
+                }
+
+                if (l_Map == null || l_Map.Count == 0)
+                    return false;
+
+                string l_Key = BuildDiffReqCacheKey(p_CharacteristicSerializedName, p_Difficulty.ToString());
+                if (l_Map.TryGetValue(l_Key, out var l_Found) && l_Found != null && l_Found.Count > 0)
+                {
+                    p_Requirements = new List<string>(l_Found);
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        private static string BuildDiffReqCacheKey(string p_Characteristic, string p_Difficulty)
+            => $"{SanitizeBeatmapCharacteristicSOSerializedName(p_Characteristic ?? string.Empty).ToLowerInvariant()}|{(p_Difficulty ?? string.Empty).Trim().ToLowerInvariant()}";
+
+        private static Dictionary<string, List<string>> ParseInfoDatRequirements(string p_InfoPath)
+        {
+            var l_Result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                var l_Root = JObject.Parse(File.ReadAllText(p_InfoPath));
+
+                /// Beat Saber v2 Info.dat (_difficultyBeatmapSets)
+                if (l_Root["_difficultyBeatmapSets"] is JArray l_Sets)
+                {
+                    foreach (var l_SetTok in l_Sets)
+                    {
+                        if (!(l_SetTok is JObject l_Set))
+                            continue;
+
+                        string l_CharName = l_Set["_beatmapCharacteristicName"]?.Value<string>();
+                        if (string.IsNullOrEmpty(l_CharName) || !(l_Set["_difficultyBeatmaps"] is JArray l_Diffs))
+                            continue;
+
+                        foreach (var l_DiffTok in l_Diffs)
+                        {
+                            if (!(l_DiffTok is JObject l_Diff))
+                                continue;
+
+                            string l_DiffName = l_Diff["_difficulty"]?.Value<string>();
+                            var l_ReqsArr = (l_Diff["_customData"] as JObject)?["_requirements"] as JArray;
+                            AddRequirementsToMap(l_Result, l_CharName, l_DiffName, l_ReqsArr);
+                        }
+                    }
+                }
+
+                /// Beat Saber v4 Info.dat (difficultyBeatmaps)
+                if (l_Root["difficultyBeatmaps"] is JArray l_V4Diffs)
+                {
+                    foreach (var l_DiffTok in l_V4Diffs)
+                    {
+                        if (!(l_DiffTok is JObject l_Diff))
+                            continue;
+
+                        string l_CharName = l_Diff["characteristic"]?.Value<string>();
+                        string l_DiffName = l_Diff["difficulty"]?.Value<string>();
+                        var l_Custom = l_Diff["customData"] as JObject;
+                        var l_ReqsArr = (l_Custom?["_requirements"] ?? l_Custom?["requirements"]) as JArray;
+                        AddRequirementsToMap(l_Result, l_CharName, l_DiffName, l_ReqsArr);
+                    }
+                }
+            }
+            catch { }
+
+            return l_Result;
+        }
+
+        private static void AddRequirementsToMap(Dictionary<string, List<string>> p_Map, string p_CharName, string p_DiffName, JArray p_ReqsArr)
+        {
+            if (string.IsNullOrEmpty(p_CharName) || string.IsNullOrEmpty(p_DiffName) || p_ReqsArr == null || p_ReqsArr.Count == 0)
+                return;
+
+            var l_List = new List<string>(p_ReqsArr.Count);
+            var l_Seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var l_Tok in p_ReqsArr)
+            {
+                var l_Val = l_Tok?.Value<string>();
+                if (string.IsNullOrWhiteSpace(l_Val))
+                    continue;
+
+                var l_Trimmed = l_Val.Trim();
+                if (l_Seen.Add(l_Trimmed))
+                    l_List.Add(l_Trimmed);
+            }
+
+            if (l_List.Count > 0)
+                p_Map[BuildDiffReqCacheKey(p_CharName, p_DiffName)] = l_List;
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -529,6 +923,7 @@ namespace CP_SDK_BS.Game
         /// <param name="playerSettings">Player settings</param>
         /// <param name="songFinishedCallback">Callback when the song is finished</param>
         /// <param name="menuButtonText">Menu button text</param>
+        /// <param name="practiceSettings">Optional practice settings (e.g. start time / song speed for late-join spectate)</param>
         public static void StartBeatmapLevel(BeatmapLevel                            level,
                                              BeatmapCharacteristicSO                 characteristic,
                                              BeatmapDifficulty                       difficulty,
@@ -539,7 +934,8 @@ namespace CP_SDK_BS.Game
                                              GameplayModifiers                       gameplayModifiers                                             = null,
                                              PlayerSpecificSettings                  playerSettings                                                = null,
                                              Action<StandardLevelScenesTransitionSetupData, LevelCompletionResults>   songFinishedCallback = null,
-                                             string                                  menuButtonText                                                = "Menu")
+                                             string                                  menuButtonText                                                = "Menu",
+                                             PracticeSettings                        practiceSettings                                              = null)
         {
             if (level == null)
                 return;
@@ -571,7 +967,7 @@ namespace CP_SDK_BS.Game
                         playerOverrideLightshowColors:          colorOverrideType == ColorOverrideType.All ? true : false,
                         gameplayModifiers:                      gameplayModifiers ?? new GameplayModifiers(),
                         playerSpecificSettings:                 playerSettings ?? new PlayerSpecificSettings(),
-                        practiceSettings:                       null,
+                        practiceSettings:                       practiceSettings,
                         environmentsListModel:                  m_SimpleLevelStarter._environmentsListModel,
                         gameplayAdditionalInformation:          gameplayAdditionInfo,
                         beforeSceneSwitchToGameplayCallback:    null,

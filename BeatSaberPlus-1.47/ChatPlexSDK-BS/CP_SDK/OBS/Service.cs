@@ -300,11 +300,11 @@ namespace CP_SDK.OBS
         /// <param name="p_Data">Data</param>
         private static void SendPayload(EOpcode p_Opcode, JObject p_Data)
         {
-            m_Client.SendMessage(new JObject()
+            m_Client.SendMessage(Newtonsoft.Json.JsonConvert.SerializeObject(new JObject()
             {
                 ["d"] = p_Data,
                 ["op"] = (int)p_Opcode
-            }.ToString(Newtonsoft.Json.Formatting.None));
+            }, Newtonsoft.Json.Formatting.None));
         }
         /// <summary>
         /// Send a request
@@ -338,7 +338,7 @@ namespace CP_SDK.OBS
             if (!m_Client.IsConnected)
                 return;
 
-            m_Client.SendMessage(new JObject()
+            m_Client.SendMessage(Newtonsoft.Json.JsonConvert.SerializeObject(new JObject()
             {
                 ["d"] = new JObject()
                 {
@@ -357,7 +357,7 @@ namespace CP_SDK.OBS
                     }))
                 },
                 ["op"] = (int)EOpcode.CMSG_REQUEST_BATCH
-            }.ToString(Newtonsoft.Json.Formatting.None));
+            }, Newtonsoft.Json.Formatting.None));
         }
 
         ////////////////////////////////////////////////////////////////////////////

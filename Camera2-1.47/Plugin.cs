@@ -75,17 +75,22 @@ namespace Camera2 {
 
 			SceneManager.activeSceneChanged += SceneUtil.OnActiveSceneChanged;
 
+			SDK.MultiplayerSources.Register(new SteamMultiplayerUtil.SteamMultiplayerSource());
+
 			// Marinate the Reflection stuff off-thread so the loading of cameras later is less blocking
 			Task.Run(() => {
 				ModmapExtensions.Reflect();
 				CustomNotesUtil.Reflect();
 				if(ScoresaberUtil.Reflect())
 					SDK.ReplaySources.Register(new ScoresaberUtil.SSReplaySource());
+				SteamMultiplayerUtil.Reflect();
 			});
 		}
 
 		[OnExit]
 		public void OnApplicationQuit() {
+			UI.SettingsView.SaveAll();
+			SteamMultiplayerUtil.Shutdown();
 			SceneManager.activeSceneChanged -= SceneUtil.OnActiveSceneChanged;
 			CamManager.Shutdown();
 			harmony.UnpatchSelf();

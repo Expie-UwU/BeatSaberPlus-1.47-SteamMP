@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 namespace Camera2.Behaviours {
@@ -113,8 +114,17 @@ namespace Camera2.Behaviours {
 			}
 		}
 
+		internal void UpdateBloomActive() {
+			if(UCamera == null)
+				return;
+
+			var mainEffect = UCamera.GetComponent<MainEffectController>();
+			if(mainEffect != null)
+				mainEffect.enabled = settings?.PostProcessing.bloom ?? true;
+		}
+
 		static readonly HashSet<string> CameraBehavioursToDestroy = new HashSet<string>() { 
-			"AudioListener", "LIV", "MainCamera", "MeshCollider", "TrackedPoseDriver", "DepthTextureController"
+			"AudioListener", "LIV", "MainCamera", "MeshCollider", "TrackedPoseDriver", "DepthTextureController", "MainCameraCullingMask"
 		};
 
 		public void Init(string name, CameraDesktopView presentor = null, bool loadConfig = false, bool rename = false) {
@@ -138,7 +148,8 @@ namespace Camera2.Behaviours {
 			UCamera.tag = "Untagged";
 			UCamera.clearFlags = CameraClearFlags.SolidColor;
 			UCamera.backgroundColor = new Color(UCamera.backgroundColor.r, UCamera.backgroundColor.g, UCamera.backgroundColor.b, 1f);
-			UCamera.stereoTargetEye = StereoTargetEyeMask.None;
+			if(GraphicsSettings.currentRenderPipeline == null && RenderPipelineManager.currentPipeline == null)
+				UCamera.stereoTargetEye = StereoTargetEyeMask.None;
 
 			// Match Beat Saber 1.47 SmoothCamera URP setup: Base non-XR camera so URP renders into our 2D RenderTexture
 			urpCameraData = UCamera.GetUniversalAdditionalCameraData();
@@ -171,6 +182,7 @@ namespace Camera2.Behaviours {
 
 			settings = new CameraSettings(this);
 			settings.Load(loadConfig);
+			UpdateBloomActive();
 
 
 			middlewares = new[] {

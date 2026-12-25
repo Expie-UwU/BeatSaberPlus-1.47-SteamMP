@@ -18,10 +18,13 @@ namespace CP_SDK_BS.Game.Patches
         ////////////////////////////////////////////////////////////////////////////
 
         /// <summary>
-        /// Prefix
+        /// Postfix
         /// </summary>
-        internal static void Postfix(ref MenuTransitionsHelper __instance)
+        internal static void Postfix(ref MenuTransitionsHelper __instance, bool __runOriginal)
         {
+            if (!__runOriginal)
+                return;
+
             var l_LevelData = new LevelData()
             {
                 Type = LevelType.Solo,

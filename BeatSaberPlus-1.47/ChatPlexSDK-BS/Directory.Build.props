@@ -23,6 +23,11 @@
 
     <!-- Plugin Load Order & Conflicts -->
     <ItemGroup>
+        <LoadAfter Include="BSIPA" />
+        <LoadAfter Include="SiraUtil" />
+        <LoadAfter Include="BeatSaberMarkupLanguage" />
+        <LoadAfter Include="SongCore" />
+        <LoadAfter Include="SiraLocalizer" />
         <ConflictsWith Include="BeatSaberPlusCORE" Version="*" />
     </ItemGroup>
 

@@ -268,7 +268,7 @@ namespace CP_SDK.Network
 
                 PrepareRequest(l_Request, p_HttpMethod == "DOWNLOAD");
 
-                if (p_Progress == null)
+                if (p_Progress == null && !p_Token.CanBeCanceled)
                     yield return l_Request.SendWebRequest();
                 else
                 {
@@ -278,7 +278,10 @@ namespace CP_SDK.Network
                     do
                     {
                         yield return l_Waiter;
-                        try { p_Progress?.Report(l_Request.downloadProgress); } catch { }
+                        if (p_Progress != null)
+                        {
+                            try { p_Progress.Report(l_Request.downloadProgress); } catch { }
+                        }
 
                         if (p_Token.IsCancellationRequested || l_Request.isDone || l_Request.isHttpError || l_Request.isNetworkError)
                             break;
@@ -286,7 +289,11 @@ namespace CP_SDK.Network
                 }
 
                 if (p_Token.IsCancellationRequested)
+                {
+                    try { l_Request.Abort(); } catch { }
+                    try { l_Request.Dispose(); } catch { }
                     break;
+                }
 
                 l_Reply = new WebResponse(l_Request);
 
@@ -300,6 +307,7 @@ namespace CP_SDK.Network
                         {
                             ChatPlexSDK.Logger.Error($"[CP_SDK.Network][WebClient.{p_DebugName}] Request {SafeURL(p_URL)} was rate limited, retrying in {l_TotalMilliseconds}ms...");
 
+                            try { l_Request.Dispose(); } catch { }
                             yield return new WaitForSecondsRealtime(RetryInterval);
                             continue;
                         }
@@ -311,15 +319,18 @@ namespace CP_SDK.Network
                     if (!l_Reply.ShouldRetry || p_DontRetry)
                     {
                         ChatPlexSDK.Logger.Error($"[CP_SDK.Network][WebClient.{p_DebugName}] Request {SafeURL(p_URL)} failed with code {l_Request.responseCode}:\"{l_Request.error}\", not retrying");
+                        try { l_Request.Dispose(); } catch { }
                         break;
                     }
 
                     ChatPlexSDK.Logger.Error($"[CP_SDK.Network][WebClient.{p_DebugName}] Request {SafeURL(p_URL)} failed with code {l_Reply.StatusCode}:\"{l_Reply.ReasonPhrase}\", next try in {RetryInterval} seconds...");
 
+                    try { l_Request.Dispose(); } catch { }
                     yield return new WaitForSecondsRealtime(RetryInterval);
                     continue;
                 }
 
+                try { l_Request.Dispose(); } catch { }
                 try { p_Progress?.Report(1f); } catch { }
 
                 break;

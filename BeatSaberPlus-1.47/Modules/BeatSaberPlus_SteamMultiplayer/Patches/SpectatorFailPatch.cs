@@ -1,12 +1,12 @@
 using HarmonyLib;
 using System.Reflection;
-using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.Patches
 {
     [HarmonyPatch(typeof(StandardLevelGameplayManager), nameof(StandardLevelGameplayManager.HandleGameEnergyDidReach0))]
     internal static class PStandardLevelGameplayManager_HandleGameEnergyDidReach0
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix(StandardLevelGameplayManager __instance)
         {
             if (Game.GameplaySync.BypassNextFailIntercept)
@@ -15,6 +15,9 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             var l_MP = SteamMultiplayer.Instance;
             if (l_MP == null || l_MP.LobbyManager == null || !l_MP.LobbyManager.IsInLobby || l_MP.GameplaySync == null)
                 return true;
+
+            if (l_MP.GameplaySync.IsSpectating)
+                return false;
 
             if (__instance._initData != null && __instance._initData.continueGameplayWith0Energy)
                 return true;
@@ -32,6 +35,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(StandardLevelGameplayManager), nameof(StandardLevelGameplayManager.HandleSongDidFinish))]
     internal static class PStandardLevelGameplayManager_HandleSongDidFinish
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix(StandardLevelGameplayManager __instance)
         {
             var l_MP = SteamMultiplayer.Instance;
@@ -66,6 +70,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(NoteCutCoreEffectsSpawner), nameof(NoteCutCoreEffectsSpawner.PlayHitNoteHapticEffect))]
     internal static class PNoteCutCoreEffectsSpawner_SuppressSpectatorHaptics
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectatingPlaying;
     }
@@ -79,6 +84,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         private static bool Prepare()
             => TargetMethod() != null;
 
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectatingPlaying;
     }
@@ -86,6 +92,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasSpawned))]
     internal static class PScoreController_SpectateIgnoreSpawned
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
@@ -93,6 +100,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasCut))]
     internal static class PScoreController_SpectateIgnoreCut
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
@@ -100,6 +108,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(ScoreController), nameof(ScoreController.HandleNoteWasMissed))]
     internal static class PScoreController_SpectateIgnoreMissed
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
@@ -107,6 +116,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(ComboController), nameof(ComboController.HandleNoteWasCut))]
     internal static class PComboController_SpectateIgnoreCut
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
@@ -114,6 +124,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(ComboController), nameof(ComboController.HandleNoteWasMissed))]
     internal static class PComboController_SpectateIgnoreMissed
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
@@ -121,7 +132,58 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     [HarmonyPatch(typeof(MissedNoteEffectSpawner), nameof(MissedNoteEffectSpawner.HandleNoteWasMissed))]
     internal static class PMissedNoteEffectSpawner_SpectateIgnoreMissed
     {
+        [HarmonyPriority(Priority.First)]
         private static bool Prefix()
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
+    }
+
+    [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.ShowMenu))]
+    internal static class PPauseMenuManager_HideRestartInCoop
+    {
+        private static int s_HidRestartButtonInstanceId;
+
+        private static void Postfix(PauseMenuManager __instance)
+        {
+            if (__instance == null || __instance._restartButton == null)
+                return;
+
+            int l_Id = __instance.GetInstanceID();
+            bool l_InLobby = SteamMultiplayer.Instance?.LobbyManager?.IsInLobby == true;
+            if (l_InLobby)
+            {
+                if (__instance._restartButton.gameObject.activeSelf)
+                {
+                    __instance._restartButton.gameObject.SetActive(false);
+                    s_HidRestartButtonInstanceId = l_Id;
+                }
+            }
+            else if (s_HidRestartButtonInstanceId == l_Id)
+            {
+                __instance._restartButton.gameObject.SetActive(true);
+                s_HidRestartButtonInstanceId = 0;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseController), nameof(PauseController.HandlePauseMenuManagerDidPressRestartButton))]
+    internal static class PPauseController_BlockRestartInCoop
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix()
+            => SteamMultiplayer.Instance?.LobbyManager?.IsInLobby != true;
+    }
+
+    [HarmonyPatch(typeof(GameSongController), nameof(GameSongController.StartSong))]
+    internal static class PGameSongController_AudioStartBarrier
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(GameSongController __instance, float songTimeOffset)
+        {
+            var l_Sync = SteamMultiplayer.Instance?.GameplaySync;
+            if (l_Sync != null && l_Sync.TryHoldAudioStartBarrier(__instance, songTimeOffset))
+                return false;
+
+            return true;
+        }
     }
 }

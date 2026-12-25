@@ -49,7 +49,7 @@ namespace CP_SDK.Network
         /// <param name="p_Indent">Should indent?</param>
         /// <returns></returns>
         public static WebContent FromJson(JObject p_Content, bool p_Indent = false)
-            => new WebContent(Encoding.UTF8.GetBytes(p_Content.ToString(p_Indent ? Formatting.Indented : Formatting.None)), $"application/json; charset=utf-8");
+            => new WebContent(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(p_Content, p_Indent ? Formatting.Indented : Formatting.None)), $"application/json; charset=utf-8");
         /// <summary>
         /// Constructor from Json
         /// </summary>

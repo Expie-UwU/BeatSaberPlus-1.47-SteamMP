@@ -65,7 +65,7 @@ namespace CP_SDK.UI.DefaultComponents
             m_BG.sprite                     = UISystem.GetUIRoundBGSprite();
 
             m_Icon = UISystem.TextFactory.Create("Icon", RTransform);
-            m_Icon.SetText("📝");
+            m_Icon.SetText(">");
             m_Icon.SetMargins(0, 0, 0, 0);
             m_Icon.SetAlign(TMPro.TextAlignmentOptions.Midline);
             m_Icon.RTransform.pivot             = new Vector2( 1.0f,  0.5f);

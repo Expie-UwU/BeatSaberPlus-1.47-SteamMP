@@ -19,8 +19,10 @@ namespace Camera2.HarmonyPatches {
 
 				CamManager.Init();
 			} else {
-				foreach(var cam in CamManager.cams.Values)
+				foreach(var cam in CamManager.cams.Values) {
 					cam.UpdateDepthTextureActive();
+					cam.UpdateBloomActive();
+				}
 			}
 		}
 	}

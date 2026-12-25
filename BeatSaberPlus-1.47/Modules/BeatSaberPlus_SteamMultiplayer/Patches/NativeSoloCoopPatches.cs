@@ -1,12 +1,62 @@
 using ChatPlexMod_SteamMultiplayer.Game;
 using HarmonyLib;
+using System;
 using System.Linq;
+using System.Reflection;
 using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.Patches
 {
     internal static class SoloPickerHelper
     {
+        private static bool s_HidPracticeButton;
+        private static bool s_PolyglotResolved;
+        private static MethodInfo s_LocalizationGetMethod;
+
+        internal static string GetLocalizedPlayLabel()
+        {
+            if (!s_PolyglotResolved)
+            {
+                s_PolyglotResolved = true;
+                try
+                {
+                    var l_LocType = Type.GetType("BGLib.Polyglot.Localization, BGLib.Polyglot");
+                    s_LocalizationGetMethod = l_LocType?.GetMethod("Get", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
+                }
+                catch { }
+            }
+
+            try
+            {
+                var l_Val = s_LocalizationGetMethod?.Invoke(null, new object[] { "BUTTON_PLAY" }) as string;
+                if (!string.IsNullOrEmpty(l_Val) && !string.Equals(l_Val, "BUTTON_PLAY", StringComparison.Ordinal))
+                    return l_Val;
+            }
+            catch { }
+
+            return "PLAY";
+        }
+
+        internal static void ApplyPracticeButtonVisibility(StandardLevelDetailView p_DetailView)
+        {
+            if (p_DetailView == null || p_DetailView._practiceButton == null)
+                return;
+
+            if (SteamMultiplayer.IsSelectingSongInSolo)
+            {
+                if (p_DetailView._practiceButton.gameObject.activeSelf)
+                {
+                    p_DetailView._practiceButton.gameObject.SetActive(false);
+                    s_HidPracticeButton = true;
+                }
+            }
+            else if (s_HidPracticeButton)
+            {
+                p_DetailView._practiceButton.gameObject.SetActive(true);
+                s_HidPracticeButton = false;
+            }
+        }
+
         internal static void StopSongPreview()
         {
             var l_Preview = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefault();
@@ -22,10 +72,9 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             if (l_DetailView != null)
             {
                 if (l_DetailView._actionButtonText != null)
-                    l_DetailView._actionButtonText.text = SteamMultiplayer.IsSelectingSongInSolo ? "SELECT" : "PLAY";
+                    l_DetailView._actionButtonText.text = SteamMultiplayer.IsSelectingSongInSolo ? "SELECT" : GetLocalizedPlayLabel();
 
-                if (l_DetailView._practiceButton != null)
-                    l_DetailView._practiceButton.gameObject.SetActive(!SteamMultiplayer.IsSelectingSongInSolo);
+                ApplyPracticeButtonVisibility(l_DetailView);
             }
         }
     }
@@ -109,11 +158,10 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
                 if (SteamMultiplayer.IsSelectingSongInSolo)
                     __instance._actionButtonText.text = "SELECT";
                 else if (__instance._actionButtonText.text == "SELECT")
-                    __instance._actionButtonText.text = "PLAY";
+                    __instance._actionButtonText.text = SoloPickerHelper.GetLocalizedPlayLabel();
             }
 
-            if (__instance._practiceButton != null)
-                __instance._practiceButton.gameObject.SetActive(!SteamMultiplayer.IsSelectingSongInSolo);
+            SoloPickerHelper.ApplyPracticeButtonVisibility(__instance);
         }
     }
 
@@ -139,11 +187,32 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         }
     }
 
+    [HarmonyPatch(typeof(MainFlowCoordinator), nameof(MainFlowCoordinator.HandleEditAvatarFlowCoordinatorHelperDidFinish))]
+    internal static class PMainFlowCoordinator_EditAvatarDidFinish
+    {
+        private static bool Prefix(MainFlowCoordinator __instance, HMUI.FlowCoordinator flowCoordinator)
+        {
+            if (!SteamMultiplayer.IsEditingAvatarFromLobby)
+                return true;
+
+            SteamMultiplayer.OnNativeAvatarEditorFinished(__instance, flowCoordinator);
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(MenuTransitionsHelper), nameof(MenuTransitionsHelper.StartStandardLevel))]
     internal static class PMenuTransitionsHelper_StartStandardLevel
     {
-        private static bool Prefix(GameMode gameMode, in BeatmapKey beatmapKey, BeatmapLevel beatmapLevel)
+        private static bool Prefix(
+            GameMode gameMode,
+            in BeatmapKey beatmapKey,
+            BeatmapLevel beatmapLevel,
+            GameplayModifiers gameplayModifiers,
+            PracticeSettings practiceSettings)
         {
+            if (practiceSettings != null)
+                return true;
+
             if (GameplaySync.IsLaunchingFromSync)
             {
                 SteamMultiplayer.IsSelectingSongInSolo = false;
@@ -181,7 +250,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost || beatmapLevel == null)
                 return true;
 
-            l_Lobby.BroadcastStartForNativeSolo(beatmapLevel, beatmapKey);
+            l_Lobby.BroadcastStartForNativeSolo(beatmapLevel, beatmapKey, gameplayModifiers);
             return true;
         }
     }

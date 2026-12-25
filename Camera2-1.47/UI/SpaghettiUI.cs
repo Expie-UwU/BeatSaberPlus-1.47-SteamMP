@@ -21,11 +21,60 @@ namespace Camera2.UI {
 		internal static Cam2 cam = null;
 		internal static bool isActive = false;
 
-		internal static void SelectCamera(Cam2 newCam, bool savePrevious = true) {
-			if(savePrevious && cam != null) {
-				cam.settings.Save();
+		private const float SaveDebounceSeconds = 0.4f;
+		private static readonly HashSet<Cam2> s_DirtyCams = new HashSet<Cam2>();
+		private static bool s_ScenesDirty = false;
+		private static float s_SaveDueTime = -1f;
+
+		internal static void MarkCameraDirty(Cam2 target = null) {
+			var c = target ?? cam;
+			if(c == null)
+				return;
+
+			s_DirtyCams.Add(c);
+			s_SaveDueTime = Time.unscaledTime + SaveDebounceSeconds;
+		}
+
+		internal static void MarkScenesDirty() {
+			s_ScenesDirty = true;
+			s_SaveDueTime = Time.unscaledTime + SaveDebounceSeconds;
+		}
+
+		internal static void TickDebouncedSave() {
+			if(s_SaveDueTime < 0f || Time.unscaledTime < s_SaveDueTime)
+				return;
+
+			FlushPendingSaves();
+		}
+
+		internal static void FlushPendingSaves() {
+			s_SaveDueTime = -1f;
+
+			if(s_DirtyCams.Count > 0) {
+				foreach(var dirtyCam in s_DirtyCams) {
+					if(dirtyCam != null && !dirtyCam.destroying)
+						dirtyCam.settings.Save();
+				}
+				s_DirtyCams.Clear();
+			}
+
+			if(s_ScenesDirty) {
+				s_ScenesDirty = false;
 				ScenesManager.settings.Save();
 			}
+		}
+
+		internal static void DiscardPendingSaves() {
+			s_DirtyCams.Clear();
+			s_ScenesDirty = false;
+			s_SaveDueTime = -1f;
+		}
+
+		internal static void SelectCamera(Cam2 newCam, bool savePrevious = true) {
+			if(savePrevious)
+				FlushPendingSaves();
+			else if(cam != null)
+				s_DirtyCams.Remove(cam);
 
 			cam = newCam;
 			if(!ScenesManager.isOnCustomScene)
@@ -39,9 +88,7 @@ namespace Camera2.UI {
 		}
 
 		internal static void SaveAll() {
-			if(cam != null)
-				cam.settings.Save();
-			ScenesManager.settings.Save();
+			FlushPendingSaves();
 		}
 	}
 
@@ -88,6 +135,10 @@ namespace Camera2.UI {
 			m_LeftView?.RefreshUI();
 			m_MainView?.RefreshUI();
 			m_RightView?.RefreshUI();
+		}
+
+		internal void RefreshLeftView() {
+			m_LeftView?.RefreshUI();
 		}
 
 		internal void RefreshRightView() {
@@ -185,7 +236,7 @@ namespace Camera2.UI {
 					+ ScenesManager.settings.customScenes.Values.Count(s => s.Contains(targetCam.name));
 				string shortType = targetCam.settings.type == CamType.Positionable ? "TP" : "FP";
 				string label = isSelected
-					? $"<color=#55FF55>►</color> <b>{targetCam.name}</b>  <size=80%>[L{targetCam.settings.layer} | {shortType} | {targetCam.settings.FOV:0}° | {sceneCount} sc]</size>"
+					? $"<color=#55FF55>></color> <b>{targetCam.name}</b>  <size=80%>[L{targetCam.settings.layer} | {shortType} | {targetCam.settings.FOV:0}° | {sceneCount} sc]</size>"
 					: $"   {targetCam.name}  <size=80%>[L{targetCam.settings.layer} | {shortType} | {targetCam.settings.FOV:0}° | {sceneCount} sc]</size>";
 
 				if(isSelected) {
@@ -216,6 +267,7 @@ namespace Camera2.UI {
 		}
 
 		private void OnReloadClicked() {
+			SettingsView.DiscardPendingSaves();
 			CamManager.Reload();
 			SettingsView.cam = CamManager.cams.Values.OrderByDescending(c => c.settings.layer).FirstOrDefault();
 			Camera2Module.Instance?.RefreshAllViews();
@@ -387,6 +439,7 @@ namespace Camera2.UI {
 		private XUIText m_CustomScenesSummaryText;
 
 		// Effects & Misc
+		private XUIToggle m_BloomToggle;
 		private XUIToggle m_ForceDepthToggle;
 		private XUISlider m_TransparencySlider;
 		private XUIToggle m_OrthoToggle;
@@ -462,6 +515,10 @@ namespace Camera2.UI {
 			if(!ScenesManager.isOnCustomScene)
 				ScenesManager.LoadGameScene(forceReload: true);
 			CamManager.ApplyCameraValues(worldCam: true, viewLayer: true);
+		}
+
+		private void Update() {
+			SettingsView.TickDebouncedSave();
 		}
 
 		private static IXUIElement Field(string label, IXUIElement control, float width = 0f) {
@@ -690,10 +747,12 @@ namespace Camera2.UI {
 			return Templates.ScrollableInfos(52f,
 				XUIVLayout.Make(
 					XUIHLayout.Make(
+						Field("URP Bloom",
+							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_BloomToggle), 38f),
 						Field("Force Depth Texture",
-							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_ForceDepthToggle), 58f),
-						Field("Use Orthographic Projection",
-							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_OrthoToggle), 58f)
+							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_ForceDepthToggle), 38f),
+						Field("Orthographic",
+							XUIToggle.Make().OnValueChanged(_ => OnEffectsMiscChanged()).Bind(ref m_OrthoToggle), 38f)
 					).SetPadding(0).SetSpacing(2f),
 
 					XUIHLayout.Make(
@@ -897,6 +956,7 @@ namespace Camera2.UI {
 				}
 
 				// Effects & Misc
+				m_BloomToggle?.SetValue(s.PostProcessing.bloom, false);
 				m_ForceDepthToggle?.SetValue(s.PostProcessing.forceDepthTexture, false);
 				m_TransparencySlider?.SetValue(s.PostProcessing.transparencyThreshold, false);
 				m_OrthoToggle?.SetValue(s.orthographic, false);
@@ -968,9 +1028,10 @@ namespace Camera2.UI {
 			if(string.IsNullOrEmpty(desired) || desired == cam.name)
 				return;
 
-			if(CamManager.RenameCamera(cam, desired))
+			if(CamManager.RenameCamera(cam, desired)) {
+				SettingsView.FlushPendingSaves();
 				Camera2Module.Instance?.RefreshAllViews();
-			else
+			} else
 				m_NameInput.SetValue(cam.name, false);
 		}
 
@@ -1026,8 +1087,8 @@ namespace Camera2.UI {
 			if(m_LockScreenToggle?.Element != null)
 				s.isScreenLocked = m_LockScreenToggle.Element.GetValue();
 
-			s.Save();
-			Camera2Module.Instance?.RefreshAllViews();
+			SettingsView.MarkCameraDirty(cam);
+			Camera2Module.Instance?.RefreshRightView();
 		}
 
 		private void OnVisibilityChanged() {
@@ -1054,7 +1115,7 @@ namespace Camera2.UI {
 			if(m_EverythingElseToggle?.Element != null)
 				s.visibleObjects.EverythingElse = m_EverythingElseToggle.Element.GetValue();
 
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 		}
 
 		private void SetRenderDistance(float dist) {
@@ -1062,7 +1123,7 @@ namespace Camera2.UI {
 				return;
 
 			SettingsView.cam.settings.farZ = dist;
-			SettingsView.cam.settings.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 			RefreshUI();
 			Camera2Module.Instance?.RefreshRightView();
 		}
@@ -1091,7 +1152,7 @@ namespace Camera2.UI {
 			if(m_Follow360SmoothSlider?.Element != null)
 				s.Follow360.smoothing = m_Follow360SmoothSlider.Element.GetValue();
 
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 		}
 
 		private void OnModmapsChanged() {
@@ -1107,7 +1168,7 @@ namespace Camera2.UI {
 				s.ModmapExtensions.autoHideHUD = m_AutoHideHudToggle.Element.GetValue();
 
 			s.ApplyLayerBitmask();
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 		}
 
 		private void OnSceneToggleChanged(SceneTypes sceneType, bool assigned) {
@@ -1125,8 +1186,9 @@ namespace Camera2.UI {
 			else if(!list.Contains(camName))
 				list.Add(camName);
 
-			ScenesManager.settings.Save();
-			Camera2Module.Instance?.RefreshAllViews();
+			SettingsView.MarkScenesDirty();
+			Camera2Module.Instance?.RefreshLeftView();
+			Camera2Module.Instance?.RefreshRightView();
 		}
 
 		private static bool IsBuiltInSceneName(string name) {
@@ -1329,12 +1391,23 @@ namespace Camera2.UI {
 			RefreshUI();
 		}
 
+		private void UpdateVmcStatusText(CameraSettings s) {
+			if(m_VmcStatusText == null || m_VmcStatusText.Element == null)
+				return;
+
+			bool vmcOn = s.VMCProtocol.mode != VMCMode.Disabled;
+			string vmcState = vmcOn ? $"<color=#55FF55>{s.VMCProtocol.mode}</color>" : "Disabled";
+			m_VmcStatusText.SetText($"VMC Protocol: <b>{vmcState}</b>  |  Target: {s.VMCProtocol.destination}");
+		}
+
 		private void OnEffectsMiscChanged() {
 			if(m_UpdatingUI || SettingsView.cam == null)
 				return;
 
 			var cam = SettingsView.cam;
 			var s = cam.settings;
+			if(m_BloomToggle?.Element != null)
+				s.PostProcessing.bloom = m_BloomToggle.Element.GetValue();
 			if(m_ForceDepthToggle?.Element != null) {
 				s.PostProcessing.forceDepthTexture = m_ForceDepthToggle.Element.GetValue();
 				cam.UpdateDepthTextureActive();
@@ -1356,8 +1429,8 @@ namespace Camera2.UI {
 			if(m_FpsLimitSlider?.Element != null)
 				s.FPSLimiter.fpsLimit = Mathf.RoundToInt(m_FpsLimitSlider.Element.GetValue());
 
-			s.Save();
-			RefreshUI();
+			SettingsView.MarkCameraDirty(cam);
+			UpdateVmcStatusText(s);
 			Camera2Module.Instance?.RefreshRightView();
 		}
 
@@ -1371,7 +1444,7 @@ namespace Camera2.UI {
 			float? w = m_RectWSlider?.Element?.GetValue();
 			float? h = m_RectHSlider?.Element?.GetValue();
 			s.SetViewRect(x, y, w, h);
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 			Camera2Module.Instance?.RefreshRightView();
 		}
 
@@ -1380,7 +1453,7 @@ namespace Camera2.UI {
 				return;
 
 			SettingsView.cam.settings.SetViewRect(x, y, w, h);
-			SettingsView.cam.settings.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 			RefreshUI();
 			Camera2Module.Instance?.RefreshRightView();
 		}
@@ -1407,7 +1480,7 @@ namespace Camera2.UI {
 				s.targetRot = r;
 			});
 			s.ApplyPositionAndRotation();
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 		}
 
 		private void OnClippingAndPreviewChanged(bool nearChanged = false, bool farChanged = false, bool underScreenChanged = false) {
@@ -1418,15 +1491,22 @@ namespace Camera2.UI {
 			if(farChanged && m_FarZSlider?.Element != null) {
 				float farVal = m_FarZSlider.Element.GetValue();
 				s.farZ = farVal >= 999.5f ? 5000f : farVal;
-				if(s.nearZ >= s.farZ)
+				if(s.nearZ >= s.farZ) {
 					s.nearZ = Mathf.Max(0.01f, s.farZ - 0.1f);
+					m_UpdatingUI = true;
+					try {
+						m_NearZSlider?.SetValue(Mathf.Clamp(s.nearZ, 0.01f, 5.0f), false);
+					} finally {
+						m_UpdatingUI = false;
+					}
+				}
 			}
 			if(nearChanged && m_NearZSlider?.Element != null)
 				s.nearZ = Mathf.Min(m_NearZSlider.Element.GetValue(), Mathf.Max(0.01f, s.farZ - 0.1f));
 			if(underScreenChanged && m_WorldCamUnderScreenToggle?.Element != null && s.type == CamType.Positionable)
 				s.worldCamUnderScreen = m_WorldCamUnderScreenToggle.Element.GetValue();
 
-			s.Save();
+			SettingsView.MarkCameraDirty(SettingsView.cam);
 			Camera2Module.Instance?.RefreshRightView();
 		}
 	}

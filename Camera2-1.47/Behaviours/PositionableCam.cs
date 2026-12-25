@@ -5,9 +5,10 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace Camera2.Behaviours {
-	class PositionableCam : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler {
+	class PositionableCam : MonoBehaviour, IPointerDownHandler, IPointerEnterHandler, IPointerExitHandler {
 		private static readonly int MainTex = Shader.PropertyToID("_MainTex");
 		private static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
+		private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
 		public Cam2 cam { get; private set; }
 
@@ -30,21 +31,29 @@ namespace Camera2.Behaviours {
 			if(mat == null)
 				return;
 			mat.color = col;
-			if(mat.HasProperty("_BaseColor"))
-				mat.SetColor("_BaseColor", col);
+			if(mat.HasProperty(BaseColor))
+				mat.SetColor(BaseColor, col);
 		}
 
 		public void Awake() {
-			var fallbackShader = GetURPUnlitShader();
+			var urpShader = GetURPUnlitShader();
 			if(hoverMaterial == null) {
-				hoverMaterial = new Material(fallbackShader);
-				SetMatColor(hoverMaterial, new Color(0.15f, 0.95f, 1.0f, 0.95f));
+				var hoverShader = urpShader ?? Plugin.Shader_VolumetricBlit;
+				if(hoverShader != null) {
+					hoverMaterial = new Material(hoverShader);
+					SetMatColor(hoverMaterial, new Color(0.15f, 0.95f, 1.0f, 0.95f));
+				}
 			}
 
 			if(normalMaterial == null) {
-				var shockMat = Resources.FindObjectsOfTypeAll<Material>().FirstOrDefault(m => m != null && m.name == "MenuShockwave");
-				normalMaterial = shockMat != null ? new Material(shockMat) : new Material(fallbackShader);
-				SetMatColor(normalMaterial, new Color(1.0f, 0.95f, 0.65f, 0.75f));
+				if(urpShader != null) {
+					normalMaterial = new Material(urpShader);
+				} else {
+					var shockMat = Resources.FindObjectsOfTypeAll<Material>().FirstOrDefault(m => m != null && m.name == "MenuShockwave");
+					normalMaterial = shockMat != null ? new Material(shockMat) : null;
+				}
+				if(normalMaterial != null)
+					SetMatColor(normalMaterial, new Color(1.0f, 0.95f, 0.65f, 0.75f));
 			}
 
 			DontDestroyOnLoad(gameObject);
@@ -57,27 +66,33 @@ namespace Camera2.Behaviours {
 			camOrigin.transform.localEulerAngles = new Vector3(90f, 0, 0);
 
 			renderer = camOrigin.GetComponent<MeshRenderer>();
-			renderer.material = normalMaterial;
+			if(normalMaterial != null)
+				renderer.material = normalMaterial;
 
 			camPreview = GameObject.CreatePrimitive(PrimitiveType.Quad);
 			Destroy(camPreview.GetComponent<Collider>());
 			camPreview.transform.parent = transform;
 
-			var previewShader = (Plugin.Shader_VolumetricBlit != null && Plugin.Shader_VolumetricBlit.isSupported)
-				? Plugin.Shader_VolumetricBlit
-				: fallbackShader;
-			viewMaterial = new Material(previewShader);
-			SetMatColor(viewMaterial, Color.white);
-			camPreview.GetComponent<MeshRenderer>().material = viewMaterial;
+			var previewShader = urpShader
+				?? ((Plugin.Shader_VolumetricBlit != null && Plugin.Shader_VolumetricBlit.isSupported)
+					? Plugin.Shader_VolumetricBlit
+					: null);
+			if(previewShader != null) {
+				viewMaterial = new Material(previewShader);
+				SetMatColor(viewMaterial, Color.white);
+				camPreview.GetComponent<MeshRenderer>().material = viewMaterial;
+			}
 		}
 
 		public void SetSource(Cam2 cam) {
 			this.cam = cam;
 
-			if(viewMaterial.HasProperty(MainTex))
-				viewMaterial.SetTexture(MainTex, cam.renderTexture);
-			if(viewMaterial.HasProperty(BaseMap))
-				viewMaterial.SetTexture(BaseMap, cam.renderTexture);
+			if(viewMaterial != null) {
+				if(viewMaterial.HasProperty(MainTex))
+					viewMaterial.SetTexture(MainTex, cam.renderTexture);
+				if(viewMaterial.HasProperty(BaseMap))
+					viewMaterial.SetTexture(BaseMap, cam.renderTexture);
+			}
 			SetPreviewPositionAndSize();
 		}
 
@@ -103,7 +118,7 @@ namespace Camera2.Behaviours {
 			);
 		}
 
-		public void OnPointerClick(PointerEventData eventData) {
+		public void OnPointerDown(PointerEventData eventData) {
 			if(!(eventData?.currentInputModule is VRUIControls.VRInputModule) && !HookFPFCToggle.isInFPFC)
 				return;
 
@@ -111,11 +126,20 @@ namespace Camera2.Behaviours {
 		}
 
 		public void OnPointerEnter(PointerEventData eventData) {
-			renderer.material = hoverMaterial;
+			if(renderer != null && hoverMaterial != null)
+				renderer.material = hoverMaterial;
 		}
 
 		public void OnPointerExit(PointerEventData eventData) {
-			renderer.material = normalMaterial;
+			if(renderer != null && normalMaterial != null)
+				renderer.material = normalMaterial;
+		}
+
+		private void OnDestroy() {
+			if(viewMaterial != null) {
+				Destroy(viewMaterial);
+				viewMaterial = null;
+			}
 		}
 	}
 }

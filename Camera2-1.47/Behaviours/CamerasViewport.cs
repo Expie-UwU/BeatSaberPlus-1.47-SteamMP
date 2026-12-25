@@ -4,6 +4,7 @@ using Camera2.Utils;
 using System;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
@@ -103,7 +104,8 @@ namespace Camera2.Behaviours {
 			desktopCamera.nearClipPlane = -10f;
 			desktopCamera.farClipPlane = 10f;
 			desktopCamera.depth = 10000f;
-			desktopCamera.stereoTargetEye = StereoTargetEyeMask.None;
+			if(GraphicsSettings.currentRenderPipeline == null && RenderPipelineManager.currentPipeline == null)
+				desktopCamera.stereoTargetEye = StereoTargetEyeMask.None;
 			desktopCamera.targetTexture = null;
 			desktopCamera.allowMSAA = false;
 			desktopCamera.allowHDR = false;

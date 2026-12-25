@@ -26,7 +26,16 @@ namespace Camera2.Behaviours {
 			get => _forceDepthTexture;
 			set {
 				_forceDepthTexture = value;
-				settings.cam.UpdateDepthTextureActive();
+				settings?.cam?.UpdateDepthTextureActive();
+			}
+		}
+
+		private bool _bloom = true;
+		public bool bloom {
+			get => _bloom;
+			set {
+				_bloom = value;
+				settings?.cam?.UpdateBloomActive();
 			}
 		}
 
@@ -59,7 +68,8 @@ namespace Camera2.Behaviours {
 
 			if(enabled && cam.renderTexture != null) {
 				bool hasCustomShaders = settings.PostProcessing.shaders != null && settings.PostProcessing.shaders.Length > 0;
-				bool useLuminanceKey = Plugin.ShaderMat_LuminanceKey != null
+				bool useLuminanceKey = settings.PostProcessing.transparencyThreshold > 0f
+					&& Plugin.ShaderMat_LuminanceKey != null
 					&& Plugin.ShaderMat_LuminanceKey.shader != null
 					&& Plugin.ShaderMat_LuminanceKey.shader.isSupported;
 				bool useOutline = cam.isCurrentlySelectedInSettings

@@ -130,6 +130,8 @@ namespace Camera2.Configuration {
 
 			ApplyPositionAndRotation();
 			ApplyLayerBitmask();
+			cam.UpdateDepthTextureActive();
+			cam.UpdateBloomActive();
 			cam.UpdateRenderTextureAndView();
 			cam.ShowWorldCamIfNecessary();
 			isLoaded = true;

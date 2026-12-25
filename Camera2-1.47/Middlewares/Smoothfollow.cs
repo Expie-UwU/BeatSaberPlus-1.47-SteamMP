@@ -128,7 +128,9 @@ namespace Camera2.Middlewares {
 				if(parentToUse == null)
 					return false;
 
-				if(settings.Smoothfollow.useLocalPosition) {
+				bool useWorldForSpectate = settings.type == Configuration.CameraType.FirstPerson && MultiplayerSources.IsSpectating;
+
+				if(settings.Smoothfollow.useLocalPosition && !useWorldForSpectate) {
 					targetPosition = parentToUse.localPosition;
 					targetRotation = parentToUse.localRotation;
 

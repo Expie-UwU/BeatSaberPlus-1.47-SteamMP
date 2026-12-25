@@ -23,11 +23,11 @@ namespace Camera2.Managers {
 		public static readonly HashSet<string> disabledSceneNames = new HashSet<string>() { "PCInit", "BeatmapEditor3D", "BeatmapLevelEditorWorldUi" };
 
 		public static void ActiveSceneChanged(string sceneName = null) {
-			if(SceneUtil.currentScene == null)
-				return;
-
 			if(sceneName == null)
-				sceneName = SceneUtil.currentScene.name;
+				sceneName = SceneUtil.currentScene.IsValid() ? SceneUtil.currentScene.name : UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+
+			if(string.IsNullOrEmpty(sceneName))
+				return;
 
 			if(CamManager.customScreen == null)
 				return;
@@ -71,10 +71,10 @@ namespace Camera2.Managers {
 
 					if(ReplaySources.sources.Any(x => x.isInReplay)) {
 						toLookup.Insert(0, SceneTypes.Replay);
-					} else if(SceneUtil.isInMultiplayer) {
+					} else if(SceneUtil.isInMultiplayer || MultiplayerSources.IsSpectating) {
 						toLookup.Insert(0, SceneTypes.PlayingMulti);
 
-						if(HookMultiplayerSpectatorController.instance != null)
+						if(HookMultiplayerSpectatorController.instance != null || MultiplayerSources.IsSpectating)
 							toLookup.Insert(0, SceneTypes.SpectatingMulti);
 					}
 				}

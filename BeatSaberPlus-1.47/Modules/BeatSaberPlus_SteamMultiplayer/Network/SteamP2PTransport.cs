@@ -1,5 +1,6 @@
 using Steamworks;
 using System;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
@@ -18,10 +19,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private Callback<P2PSessionConnectFail_t> m_P2PSessionConnectFail;
         private GameObject m_PumpObject;
         private byte[] m_RecvBuffer = new byte[16384];
+        private byte[] m_BinaryRecvBuffer = new byte[256];
+        private readonly List<CSteamID> m_PeerScratch = new List<CSteamID>(16);
         private bool m_Registered;
 
         internal event Action<CSteamID, PacketEnvelope> OnPacketReceived;
-        internal event Action<CSteamID, byte[]> OnBinaryPacketReceived;
+        internal event Action<CSteamID, byte[], int> OnBinaryPacketReceived;
 
         private class SteamPump : MonoBehaviour
         {
@@ -98,7 +101,24 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
         private void OnP2PSessionRequested(P2PSessionRequest_t p_Request)
         {
-            if (m_LobbyManager.IsMember(p_Request.m_steamIDRemote))
+            bool l_Allowed = m_LobbyManager.IsMember(p_Request.m_steamIDRemote);
+
+            // Fallback check directly against SteamMatchmaking to avoid join race before LobbyChatUpdate populates m_Members
+            if (!l_Allowed && m_LobbyManager.IsInLobby && SteamAPI.IsSteamRunning())
+            {
+                var l_LobbyId = m_LobbyManager.LobbyId;
+                int l_Count = SteamMatchmaking.GetNumLobbyMembers(l_LobbyId);
+                for (int l_I = 0; l_I < l_Count; ++l_I)
+                {
+                    if (SteamMatchmaking.GetLobbyMemberByIndex(l_LobbyId, l_I) == p_Request.m_steamIDRemote)
+                    {
+                        l_Allowed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (l_Allowed)
             {
                 SteamNetworking.AcceptP2PSessionWithUser(p_Request.m_steamIDRemote);
                 Logger.Instance?.Info($"[SteamP2PTransport] Accepted P2P session from {p_Request.m_steamIDRemote}");
@@ -107,26 +127,21 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
         public void SendToAll<T>(EPacketType p_Type, T p_Payload, bool p_Reliable = true)
         {
-            if (!m_LobbyManager.IsInLobby)
+            if (!m_LobbyManager.IsInLobby || !SteamAPI.IsSteamRunning())
                 return;
 
             var l_Json = PacketEnvelope.Serialize(p_Type, p_Payload);
             var l_Bytes = Encoding.UTF8.GetBytes(l_Json);
-            var l_LocalId = SteamUser.GetSteamID();
             var l_SendType = p_Reliable ? EP2PSend.k_EP2PSendReliable : EP2PSend.k_EP2PSendUnreliableNoDelay;
 
-            foreach (var l_Member in m_LobbyManager.GetMembersSnapshot())
-            {
-                if (l_Member.SteamId == l_LocalId)
-                    continue;
-
-                SteamNetworking.SendP2PPacket(l_Member.SteamId, l_Bytes, (uint)l_Bytes.Length, l_SendType, Channel);
-            }
+            m_LobbyManager.CopyPeerSteamIds(m_PeerScratch);
+            for (int l_I = 0; l_I < m_PeerScratch.Count; ++l_I)
+                SteamNetworking.SendP2PPacket(m_PeerScratch[l_I], l_Bytes, (uint)l_Bytes.Length, l_SendType, Channel);
         }
 
         public void SendTo<T>(CSteamID p_Target, EPacketType p_Type, T p_Payload, bool p_Reliable = true)
         {
-            if (!m_LobbyManager.IsInLobby || p_Target == CSteamID.Nil)
+            if (!m_LobbyManager.IsInLobby || p_Target == CSteamID.Nil || !SteamAPI.IsSteamRunning())
                 return;
 
             var l_Json = PacketEnvelope.Serialize(p_Type, p_Payload);
@@ -138,19 +153,31 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
         public void SendBinaryToAll(byte[] p_Data, bool p_Reliable = false)
         {
-            if (!m_LobbyManager.IsInLobby || p_Data == null || p_Data.Length == 0)
+            if (p_Data == null || p_Data.Length == 0)
                 return;
 
-            var l_LocalId = SteamUser.GetSteamID();
+            SendBinaryToAll(p_Data, p_Data.Length, p_Reliable);
+        }
+
+        public void SendBinaryToAll(byte[] p_Data, int p_Length, bool p_Reliable = false)
+        {
+            if (!m_LobbyManager.IsInLobby || !SteamAPI.IsSteamRunning() || p_Data == null || p_Length <= 0 || p_Length > p_Data.Length)
+                return;
+
             var l_SendType = p_Reliable ? EP2PSend.k_EP2PSendReliable : EP2PSend.k_EP2PSendUnreliableNoDelay;
 
-            foreach (var l_Member in m_LobbyManager.GetMembersSnapshot())
-            {
-                if (l_Member.SteamId == l_LocalId)
-                    continue;
+            m_LobbyManager.CopyPeerSteamIds(m_PeerScratch);
+            for (int l_I = 0; l_I < m_PeerScratch.Count; ++l_I)
+                SteamNetworking.SendP2PPacket(m_PeerScratch[l_I], p_Data, (uint)p_Length, l_SendType, BinaryChannel);
+        }
 
-                SteamNetworking.SendP2PPacket(l_Member.SteamId, p_Data, (uint)p_Data.Length, l_SendType, BinaryChannel);
-            }
+        public void SendBinaryTo(CSteamID p_Target, byte[] p_Data, int p_Length, bool p_Reliable = false)
+        {
+            if (!m_LobbyManager.IsInLobby || !SteamAPI.IsSteamRunning() || p_Target == CSteamID.Nil || p_Data == null || p_Length <= 0 || p_Length > p_Data.Length)
+                return;
+
+            var l_SendType = p_Reliable ? EP2PSend.k_EP2PSendReliable : EP2PSend.k_EP2PSendUnreliableNoDelay;
+            SteamNetworking.SendP2PPacket(p_Target, p_Data, (uint)p_Length, l_SendType, BinaryChannel);
         }
 
         private void Poll()
@@ -172,10 +199,17 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     if (SteamNetworking.ReadP2PPacket(m_RecvBuffer, l_MsgSize, out uint l_ReadSize, out CSteamID l_RemoteId, Channel))
                     {
-                        var l_Json = Encoding.UTF8.GetString(m_RecvBuffer, 0, (int)l_ReadSize);
-                        var l_Envelope = PacketEnvelope.Deserialize(l_Json);
-                        if (l_Envelope != null)
-                            OnPacketReceived?.Invoke(l_RemoteId, l_Envelope);
+                        try
+                        {
+                            var l_Json = Encoding.UTF8.GetString(m_RecvBuffer, 0, (int)l_ReadSize);
+                            var l_Envelope = PacketEnvelope.Deserialize(l_Json);
+                            if (l_Envelope != null)
+                                OnPacketReceived?.Invoke(l_RemoteId, l_Envelope);
+                        }
+                        catch (Exception l_PktEx)
+                        {
+                            Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Channel 0 packet error from {l_RemoteId}: {l_PktEx.Message}");
+                        }
                     }
                 }
 
@@ -184,14 +218,19 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     if (l_BinSize == 0)
                         break;
 
-                    if (l_BinSize > m_RecvBuffer.Length)
-                        m_RecvBuffer = new byte[l_BinSize];
+                    if (l_BinSize > m_BinaryRecvBuffer.Length)
+                        m_BinaryRecvBuffer = new byte[l_BinSize];
 
-                    if (SteamNetworking.ReadP2PPacket(m_RecvBuffer, l_BinSize, out uint l_ReadSize, out CSteamID l_RemoteId, BinaryChannel))
+                    if (SteamNetworking.ReadP2PPacket(m_BinaryRecvBuffer, l_BinSize, out uint l_ReadSize, out CSteamID l_RemoteId, BinaryChannel))
                     {
-                        var l_Copy = new byte[l_ReadSize];
-                        Buffer.BlockCopy(m_RecvBuffer, 0, l_Copy, 0, (int)l_ReadSize);
-                        OnBinaryPacketReceived?.Invoke(l_RemoteId, l_Copy);
+                        try
+                        {
+                            OnBinaryPacketReceived?.Invoke(l_RemoteId, m_BinaryRecvBuffer, (int)l_ReadSize);
+                        }
+                        catch (Exception l_BinEx)
+                        {
+                            Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Channel 1 binary packet error from {l_RemoteId}: {l_BinEx.Message}");
+                        }
                     }
                 }
 

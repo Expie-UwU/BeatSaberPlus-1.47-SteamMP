@@ -1,5 +1,6 @@
 ﻿using Camera2.HarmonyPatches;
 using Camera2.Interfaces;
+using Camera2.SDK;
 using Camera2.Utils;
 using UnityEngine;
 
@@ -20,8 +21,16 @@ namespace Camera2.Middlewares {
 			 * context of another player
 			 */
 			var x = HookMultiplayerSpectatorController.instance;
+			bool hasNativeSpot = x != null;
 
-			if(!SceneUtil.isInMultiplayer || !SceneUtil.isInSong || x == null || !settings.Multiplayer.followSpectatorPlattform) {
+			Vector3 extPos = Vector3.zero;
+			Quaternion extRot = Quaternion.identity;
+			// Only apply external spectator origin on Positionable cameras; FirstPerson uses world-space Camera.main in Smoothfollow
+			bool hasExternalPose = !hasNativeSpot
+				&& settings.type == Configuration.CameraType.Positionable
+				&& MultiplayerSources.TryGetSpectatorPose(out extPos, out extRot);
+
+			if((!SceneUtil.isInMultiplayer && !hasExternalPose) || !SceneUtil.isInSong || (!hasNativeSpot && !hasExternalPose) || !settings.Multiplayer.followSpectatorPlattform) {
 				if(originLmao != null) {
 					originLmao.position = Vector3.zero;
 					originLmao.rotation = Quaternion.identity;
@@ -34,9 +43,14 @@ namespace Camera2.Middlewares {
 				originLmao = settings.cam.transformchain.AddOrGet("MultiplayerOrigin", TransformerOrders.PlayerOrigin);
 			}
 
-			if(x.currentSpot != null) {
-				originLmao.position = x.currentSpot.transform.position;
-				originLmao.rotation = x.currentSpot.transform.rotation;
+			if(hasNativeSpot) {
+				if(x.currentSpot != null) {
+					originLmao.position = x.currentSpot.transform.position;
+					originLmao.rotation = x.currentSpot.transform.rotation;
+				}
+			} else if(hasExternalPose) {
+				originLmao.position = extPos;
+				originLmao.rotation = extRot;
 			}
 
 			return true;

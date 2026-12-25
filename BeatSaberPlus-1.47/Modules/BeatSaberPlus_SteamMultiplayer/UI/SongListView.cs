@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ChatPlexMod_SteamMultiplayer.UI
 {
@@ -19,6 +20,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private static readonly Color s_InactiveBg = new Color(0.19f, 0.21f, 0.27f, 0.92f);
 
         private XUITextInput m_SearchInput;
+        private XUISecondaryButton m_RandomBtn;
         private XUIText m_PageText;
         private XUISecondaryButton m_PrevBtn;
         private XUISecondaryButton m_NextBtn;
@@ -28,6 +30,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private readonly List<BeatmapLevel> m_FilteredLevels = new List<BeatmapLevel>();
         private int m_PageIndex;
         private string m_FilterText = string.Empty;
+        private bool m_SongsLoadedSubscribed;
+        private bool m_CatalogDirty;
 
         protected override sealed void OnViewCreation()
         {
@@ -46,13 +50,36 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 XUIHLayout.Make(
                     XUITextInput.Make("Search song...")
                         .OnValueChanged(OnSearchChanged)
+                        .OnReady(x =>
+                        {
+                            if (x.LElement != null)
+                            {
+                                x.LElement.minWidth = 60f;
+                                x.LElement.preferredWidth = 65f;
+                                x.LElement.flexibleWidth = 1f;
+                            }
+                        })
                         .Bind(ref m_SearchInput),
+
                     XUISecondaryButton.Make("Refresh", RefreshCatalog)
+                        .SetFontSize(2.6f)
+                        .SetWidth(18f)
+                        .SetHeight(5.8f),
+
+                    XUISecondaryButton.Make("Random", OnRandomClicked)
+                        .SetFontSize(2.6f)
                         .SetWidth(18f)
                         .SetHeight(5.8f)
+                        .Bind(ref m_RandomBtn)
                 )
+                .SetWidth(104f)
                 .SetPadding(0)
                 .SetSpacing(1.5f)
+                .OnReady(x =>
+                {
+                    if (x.CSizeFitter != null)
+                        x.CSizeFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                })
             };
 
             for (int l_I = 0; l_I < PageSize; ++l_I)
@@ -83,15 +110,62 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetBackground(true, null, true)
                 .BuildUI(transform);
 
+            SubscribeSongsLoaded();
             RefreshCatalog();
         }
 
         protected override sealed void OnViewActivation()
         {
-            if (m_AllLevels.Count == 0)
+            SubscribeSongsLoaded();
+            if (m_AllLevels.Count == 0 || m_CatalogDirty)
                 RefreshCatalog();
             else
                 RenderPage();
+        }
+
+        protected override sealed void OnViewDeactivation()
+        {
+            // Keep dirty-tracking active until destruction, or unsubscribe cleanly on destroy.
+        }
+
+        protected override sealed void OnViewDestruction()
+        {
+            UnsubscribeSongsLoaded();
+        }
+
+        private void SubscribeSongsLoaded()
+        {
+            if (m_SongsLoadedSubscribed)
+                return;
+
+            m_SongsLoadedSubscribed = true;
+            CP_SDK_BS.Game.Levels.OnSongsLoaded += OnSongsLoadedHandler;
+        }
+
+        private void UnsubscribeSongsLoaded()
+        {
+            if (!m_SongsLoadedSubscribed)
+                return;
+
+            m_SongsLoadedSubscribed = false;
+            CP_SDK_BS.Game.Levels.OnSongsLoaded -= OnSongsLoadedHandler;
+        }
+
+        private void OnSongsLoadedHandler()
+        {
+            if (!this || !isActiveAndEnabled)
+            {
+                m_CatalogDirty = true;
+                return;
+            }
+
+            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            {
+                if (this && isActiveAndEnabled)
+                    RefreshCatalog();
+                else
+                    m_CatalogDirty = true;
+            });
         }
 
         private void OnBackToModifiersClicked()
@@ -130,6 +204,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshCatalog()
         {
+            m_CatalogDirty = false;
             m_AllLevels.Clear();
 
             try
@@ -258,18 +333,21 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         bool l_IsActive = !string.IsNullOrEmpty(l_SelectedSanitized)
                             && string.Equals(CP_SDK_BS.Game.Levels.SanitizeLevelID(l_Lvl.levelID), l_SelectedSanitized, StringComparison.OrdinalIgnoreCase);
 
-                        var l_Label = string.IsNullOrEmpty(l_Lvl.songAuthorName)
-                            ? l_Lvl.songName
-                            : $"{l_Lvl.songName} - {l_Lvl.songAuthorName}";
+                        string l_SongName = l_Lvl.songName ?? string.Empty;
+                        string l_Author = l_Lvl.songAuthorName ?? string.Empty;
+                        var l_RawLabel = string.IsNullOrEmpty(l_Author)
+                            ? l_SongName
+                            : $"{l_SongName} - {l_Author}";
 
-                        if (l_Label.Length > 46)
-                            l_Label = l_Label.Substring(0, 43) + "...";
+                        if (l_RawLabel.Length > 46)
+                            l_RawLabel = l_RawLabel.Substring(0, 43) + "...";
 
+                        string l_SafeLabel = ScoreFormatHelper.EscapeTMP(l_RawLabel);
                         if (l_IsActive)
-                            l_Label = $"► {l_Label}";
+                            l_SafeLabel = $"> {l_SafeLabel}";
 
                         l_Btn.SetActive(true);
-                        l_Btn.SetText(l_Label);
+                        l_Btn.SetText(l_SafeLabel);
                         l_Btn.SetInteractable(l_CanPick);
                         l_Btn.SetBackgroundColor(l_IsActive ? s_ActiveBg : s_InactiveBg);
                     }
@@ -282,7 +360,35 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_PageText.SetText($"{m_PageIndex + 1} / {l_TotalPages} ({m_FilteredLevels.Count})");
                 m_PrevBtn?.SetInteractable(m_PageIndex > 0);
                 m_NextBtn?.SetInteractable(m_PageIndex < l_TotalPages - 1);
+                m_RandomBtn?.SetInteractable(l_CanPick && m_FilteredLevels.Count > 0);
             });
+        }
+
+        private void OnRandomClicked()
+        {
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            if (l_Lobby == null || !l_Lobby.IsInLobby)
+                return;
+            if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+                return;
+
+            if (m_FilteredLevels.Count == 0)
+                return;
+
+            string l_CurrentId = l_Lobby.SelectedSong?.LevelId ?? string.Empty;
+            string l_CurrentSanitized = string.IsNullOrEmpty(l_CurrentId) ? string.Empty : CP_SDK_BS.Game.Levels.SanitizeLevelID(l_CurrentId);
+
+            int l_PickedIdx = UnityEngine.Random.Range(0, m_FilteredLevels.Count);
+            if (m_FilteredLevels.Count > 1 && !string.IsNullOrEmpty(l_CurrentSanitized))
+            {
+                string l_CandidateId = CP_SDK_BS.Game.Levels.SanitizeLevelID(m_FilteredLevels[l_PickedIdx].levelID);
+                if (string.Equals(l_CandidateId, l_CurrentSanitized, StringComparison.OrdinalIgnoreCase))
+                    l_PickedIdx = (l_PickedIdx + 1 + UnityEngine.Random.Range(0, m_FilteredLevels.Count - 1)) % m_FilteredLevels.Count;
+            }
+
+            m_PageIndex = l_PickedIdx / PageSize;
+            SelectBeatmapLevel(m_FilteredLevels[l_PickedIdx]);
+            RenderPage();
         }
 
         private void OnSongSlotClicked(int p_Slot)
@@ -297,13 +403,21 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (l_Idx < 0 || l_Idx >= m_FilteredLevels.Count)
                 return;
 
-            var l_Level = m_FilteredLevels[l_Idx];
-            var l_Chars = l_Level.GetCharacteristics(GameplayType.BeatSaber);
+            SelectBeatmapLevel(m_FilteredLevels[l_Idx]);
+        }
+
+        private static void SelectBeatmapLevel(BeatmapLevel p_Level)
+        {
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            if (l_Lobby == null || !l_Lobby.IsInLobby || p_Level == null)
+                return;
+
+            var l_Chars = p_Level.GetCharacteristics(GameplayType.BeatSaber);
             var l_Char = l_Chars != null && l_Chars.Length > 0
                 ? (l_Chars.Contains(BeatmapCharacteristic.Standard) ? BeatmapCharacteristic.Standard : l_Chars[0])
                 : BeatmapCharacteristic.Standard;
 
-            var l_Diffs = l_Level.GetDifficulties(GameplayType.BeatSaber, l_Char)?.ToList();
+            var l_Diffs = p_Level.GetDifficulties(GameplayType.BeatSaber, l_Char)?.ToList();
             var l_Diff = BeatmapDifficulty.Normal;
             if (l_Diffs != null && l_Diffs.Count > 0)
             {
@@ -315,7 +429,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     l_Diff = l_Diffs[0];
             }
 
-            l_Lobby.SetSelectedSong(l_Level.levelID, l_Level.songName, l_Char.SerializedName(), (int)l_Diff);
+            l_Lobby.SetSelectedSong(p_Level.levelID, p_Level.songName, l_Char.SerializedName(), (int)l_Diff);
         }
     }
 }

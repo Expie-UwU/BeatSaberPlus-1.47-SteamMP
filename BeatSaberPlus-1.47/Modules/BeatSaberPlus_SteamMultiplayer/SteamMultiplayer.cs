@@ -33,6 +33,83 @@ namespace ChatPlexMod_SteamMultiplayer
         }
 
         internal static bool IsSelectingSongInSolo { get; set; }
+        internal static bool IsEditingAvatarFromLobby { get; set; }
+
+        private static MethodInfo s_Camera2NotifyStateChanged;
+        private static int s_Camera2LastAsmCount = -1;
+
+        public static bool IsInSteamLobby
+            => Instance?.LobbyManager != null && Instance.LobbyManager.IsInLobby;
+
+        public static bool IsSteamSpectating
+            => Instance?.GameplaySync != null && Instance.GameplaySync.IsSpectating;
+
+        public static Vector3 SpectatorOriginPos
+            => Instance?.GameplaySync != null ? Instance.GameplaySync.CurrentSpectatorOriginPos : Vector3.zero;
+
+        public static Quaternion SpectatorOriginRot
+            => Instance?.GameplaySync != null ? Instance.GameplaySync.CurrentSpectatorOriginRot : Quaternion.identity;
+
+        public static void NotifyCamera2StateChanged()
+        {
+            try
+            {
+                if (s_Camera2NotifyStateChanged == null)
+                {
+                    var l_Assemblies = System.AppDomain.CurrentDomain.GetAssemblies();
+                    if (l_Assemblies.Length != s_Camera2LastAsmCount)
+                    {
+                        s_Camera2LastAsmCount = l_Assemblies.Length;
+                        var l_Type = System.Type.GetType("Camera2.SDK.MultiplayerSources, Camera2");
+                        if (l_Type == null)
+                        {
+                            for (int l_I = 0; l_I < l_Assemblies.Length; ++l_I)
+                            {
+                                l_Type = l_Assemblies[l_I].GetType("Camera2.SDK.MultiplayerSources", false);
+                                if (l_Type != null)
+                                    break;
+                            }
+                        }
+
+                        s_Camera2NotifyStateChanged = l_Type?.GetMethod("NotifyStateChanged", BindingFlags.Public | BindingFlags.Static);
+                    }
+                }
+
+                s_Camera2NotifyStateChanged?.Invoke(null, null);
+            }
+            catch
+            {
+            }
+        }
+
+        internal static void OnNativeAvatarEditorFinished(MainFlowCoordinator p_MainFC = null, HMUI.FlowCoordinator p_ChildFC = null)
+        {
+            IsEditingAvatarFromLobby = false;
+            var l_Inst = Instance;
+            var l_GameMFC = p_MainFC ?? Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+            var l_Child = p_ChildFC ?? l_GameMFC?._childFlowCoordinator;
+            if (l_GameMFC != null && l_Child != null)
+            {
+                l_GameMFC.DismissFlowCoordinator(
+                    l_Child,
+                    HMUI.ViewController.AnimationDirection.Horizontal,
+                    () =>
+                    {
+                        l_Inst?.AvatarSync?.ForceRepublishLocalSkin();
+                        l_Inst?.PresentLobby();
+                    },
+                    true
+                );
+            }
+            else
+            {
+                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                {
+                    l_Inst?.AvatarSync?.ForceRepublishLocalSkin();
+                    l_Inst?.PresentLobby();
+                });
+            }
+        }
 
         internal string MenuBadgeText
         {
@@ -72,6 +149,7 @@ namespace ChatPlexMod_SteamMultiplayer
         private string m_SpectateTargetName;
         private int m_SpectateIndex;
         private int m_SpectateTotal;
+        private Coroutine m_PendingPresentCoroutine;
 
         private sealed class RankHUDView : CP_SDK.UI.ViewController<RankHUDView>
         {
@@ -90,19 +168,34 @@ namespace ChatPlexMod_SteamMultiplayer
                 .BuildUI(transform);
             }
 
-            public void SetSpectating(string p_TargetName, int p_Index, int p_Total, string p_LiveStats = null)
+            public void SetSpectating(
+                string p_TargetName,
+                int p_Index,
+                int p_Total,
+                string p_LiveStats = null,
+                string p_PresetName = null,
+                string p_DiffBadge = null,
+                bool p_IsLateJoin = false)
             {
                 m_SpectatingName = p_TargetName;
                 if (!string.IsNullOrEmpty(p_TargetName))
                 {
-                    string l_SwitchHint = p_Total > 1 ? "[Right Trigger / Tab] Next Player   |   " : "";
+                    string l_SafeName = UI.ScoreFormatHelper.EscapeTMP(p_TargetName);
+                    string l_ModePrefix = p_IsLateJoin
+                        ? "<color=#55CCFF>[SPEC]</color>"
+                        : "<color=#FF5555>FAILED</color>";
+                    string l_DiffPart = string.IsNullOrEmpty(p_DiffBadge) ? string.Empty : $" {p_DiffBadge}";
+                    string l_PresetPart = string.IsNullOrEmpty(p_PresetName)
+                        ? string.Empty
+                        : $"<color=#FFD54F>Cam: {UI.ScoreFormatHelper.EscapeTMP(p_PresetName)}</color>  |  ";
+                    string l_SwitchHint = p_Total > 1 ? "[R-Trigger / Tab] Player  |  " : string.Empty;
                     string l_StatsBlock = string.IsNullOrEmpty(p_LiveStats)
                         ? string.Empty
-                        : $"\n<size=40%>{p_LiveStats}</size>";
+                        : $"\n<size=38%>{p_LiveStats}</size>";
                     CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                     {
                         if (m_Text != null && m_Text.Element != null)
-                            m_Text.SetText($"<size=44%><color=#FF5555>FAILED</color>  <color=#55CCFF>SPECTATING: <b>{p_TargetName}</b></color> <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=28%><color=#CCCCCC>{l_SwitchHint}[Hold Left Trigger / Pause -> Menu] Exit</color></size>");
+                            m_Text.SetText($"<size=42%>{l_ModePrefix}  <color=#55CCFF>SPECTATING: <b>{l_SafeName}</b></color>{l_DiffPart} <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=26%><color=#CCCCCC>{l_PresetPart}[Stick L/R or C] Angle  |  {l_SwitchHint}[Hold L-Trigger / Pause] Exit</color></size>");
                     });
                 }
             }
@@ -171,6 +264,7 @@ namespace ChatPlexMod_SteamMultiplayer
             LobbyManager.OnScoreChanged += OnLobbyScoreChanged;
             LobbyManager.OnStartRequested += OnStartRequested;
             GameplaySync.OnLaunchError += OnLaunchError;
+            GameplaySync.OnSpectatorStateChanged += OnSpectatorStateChanged;
             CP_SDK.ChatPlexSDK.OnGenericSceneChange += OnGenericSceneChange;
             CP_SDK_BS.Game.Logic.OnMenuSceneLoaded += OnMenuSceneLoaded;
 
@@ -185,6 +279,10 @@ namespace ChatPlexMod_SteamMultiplayer
 
         protected override void OnDisable()
         {
+            CancelPendingPresent();
+            IsSelectingSongInSolo = false;
+            IsEditingAvatarFromLobby = false;
+
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel());
 
             m_Harmony?.UnpatchSelf();
@@ -202,6 +300,7 @@ namespace ChatPlexMod_SteamMultiplayer
             if (GameplaySync != null)
             {
                 GameplaySync.OnLaunchError -= OnLaunchError;
+                GameplaySync.OnSpectatorStateChanged -= OnSpectatorStateChanged;
                 GameplaySync.Shutdown();
                 GameplaySync = null;
             }
@@ -382,6 +481,12 @@ namespace ChatPlexMod_SteamMultiplayer
             });
         }
 
+        private void OnSpectatorStateChanged(bool p_IsSpectating, ESpectatorViewPreset p_Preset)
+        {
+            m_HudView?.RefreshScores(true);
+            RefreshUnderTrackRank();
+        }
+
         private void OnStartRequested(string p_SenderName, string p_SongName)
         {
             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
@@ -433,6 +538,7 @@ namespace ChatPlexMod_SteamMultiplayer
         {
             bool l_Show = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu
                 && !IsSelectingSongInSolo
+                && !IsEditingAvatarFromLobby
                 && LobbyManager != null
                 && LobbyManager.IsInLobby
                 && m_LobbyView != null
@@ -469,13 +575,27 @@ namespace ChatPlexMod_SteamMultiplayer
                     m_RankRoot.gameObject.SetActive(l_ShowRank);
                 }
 
-                m_RankView?.SetSpectating(l_TargetName, p_Index, p_Total);
+                if (m_RankView != null)
+                {
+                    string l_PresetName = p_Spectating && GameplaySync != null
+                        ? GameplaySync.GetSpectatorPresetName(GameplaySync.CurrentSpectatorPreset)
+                        : null;
+                    bool l_LateJoin = p_Spectating && GameplaySync != null && GameplaySync.IsLateJoinSpectator;
+                    m_RankView.SetSpectating(l_TargetName, p_Index, p_Total, null, l_PresetName, null, l_LateJoin);
+                }
                 RefreshUnderTrackRank();
             });
         }
 
         private void OnGenericSceneChange(CP_SDK.EGenericScene p_Scene)
         {
+            if (p_Scene != CP_SDK.EGenericScene.Menu)
+            {
+                CancelPendingPresent();
+                IsEditingAvatarFromLobby = false;
+                IsSelectingSongInSolo = false;
+            }
+
             RefreshAvatarMenuVisibility();
             AvatarSync?.OnSceneChanged(p_Scene);
             UpdateBanner();
@@ -520,6 +640,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 var l_Target = l_Snapshot.FirstOrDefault(x => x.SteamId.m_SteamID == l_TargetId);
                 string l_TargetName = l_Target?.Name ?? m_SpectateTargetName ?? "Player";
                 string l_StatsLine = null;
+                string l_DiffBadge = null;
                 if (l_Target != null)
                 {
                     string l_Grade = UI.ScoreFormatHelper.GetRankLabel(l_Target.LiveAccuracy);
@@ -528,15 +649,36 @@ namespace ChatPlexMod_SteamMultiplayer
                         : (l_Target.FullCombo ? "<color=#55FF55>FC</color>" : $"<color=#FFAA55>{l_Target.LiveMisses}m</color>");
                     string l_PauseTag = l_Target.IsPaused ? " <color=#FFCC33>[PAUSED]</color>" : string.Empty;
                     l_StatsLine = $"<b>[{l_Grade}]</b> {l_Target.LiveAccuracy:F1}%  |  {l_Target.LiveScore:N0}  |  {l_Target.LiveCombo}x ({l_ComboTag}){l_PauseTag}";
+
+                    if (LobbyManager.FreeDifficulty)
+                    {
+                        int l_EffDiff = l_Target.SelectedDifficulty >= 0
+                            ? l_Target.SelectedDifficulty
+                            : (LobbyManager.SelectedSong?.Difficulty ?? (int)BeatmapDifficulty.Normal);
+                        l_DiffBadge = UI.ScoreFormatHelper.FormatDiffBadge(l_EffDiff);
+                    }
                 }
 
-                m_RankView.SetSpectating(l_TargetName, Mathf.Max(1, m_SpectateIndex), Mathf.Max(1, m_SpectateTotal), l_StatsLine);
+                string l_PresetName = GameplaySync.GetSpectatorPresetName(GameplaySync.CurrentSpectatorPreset);
+                m_RankView.SetSpectating(
+                    l_TargetName,
+                    Mathf.Max(1, m_SpectateIndex),
+                    Mathf.Max(1, m_SpectateTotal),
+                    l_StatsLine,
+                    l_PresetName,
+                    l_DiffBadge,
+                    GameplaySync.IsLateJoinSpectator
+                );
                 return;
             }
 
             var l_Members = l_Snapshot
+                .Where(x => x.InGame || x.Finished || x.Failed)
                 .OrderByDescending(x => x.LiveScore)
                 .ToList();
+            if (l_Members.Count == 0)
+                return;
+
             ulong l_LocalId = Steamworks.SteamAPI.IsSteamRunning() ? Steamworks.SteamUser.GetSteamID().m_SteamID : 0;
             int l_Rank = 1;
             int l_Delta = 0;
@@ -589,7 +731,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 GameObject.DontDestroyOnLoad(m_RankRoot);
 
                 m_RankPanel = CP_SDK.UI.UISystem.FloatingPanelFactory.Create("SteamMPRankHUD", m_RankRoot);
-                m_RankPanel.SetSize(new Vector2(104f, 18f));
+                m_RankPanel.SetSize(new Vector2(114f, 20f));
                 m_RankPanel.SetTransformDirect(new Vector3(0f, 2.85f, 4.8f), new Vector3(-16f, 0f, 0f));
                 m_RankPanel.SetBackground(false);
                 m_RankPanel.SetRadius(140f);
@@ -630,12 +772,45 @@ namespace ChatPlexMod_SteamMultiplayer
                 l_Input.enabled = true;
         }
 
-        private static System.Collections.IEnumerator Coroutine_RunAfterMainFlowTransition(System.Action p_Action)
+        private void CancelPendingPresent()
+        {
+            if (m_PendingPresentCoroutine != null)
+            {
+                CP_SDK.Unity.MTCoroutineStarter.Stop(m_PendingPresentCoroutine);
+                m_PendingPresentCoroutine = null;
+            }
+        }
+
+        private System.Collections.IEnumerator Coroutine_RunAfterMainFlowTransition(
+            System.Action p_Action,
+            bool p_RequireNoChildFlowCoordinator,
+            System.Action p_OnAborted = null)
         {
             var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
             float l_Deadline = Time.realtimeSinceStartup + 2.0f;
             while (l_GameMFC != null && l_GameMFC.isInTransition && Time.realtimeSinceStartup < l_Deadline)
                 yield return null;
+
+            m_PendingPresentCoroutine = null;
+
+            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            {
+                p_OnAborted?.Invoke();
+                yield break;
+            }
+
+            l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+            if (l_GameMFC != null && l_GameMFC.isInTransition)
+            {
+                p_OnAborted?.Invoke();
+                yield break;
+            }
+
+            if (p_RequireNoChildFlowCoordinator && l_GameMFC != null && l_GameMFC._childFlowCoordinator != null)
+            {
+                p_OnAborted?.Invoke();
+                yield break;
+            }
 
             EnsureInputModuleEnabled();
             p_Action?.Invoke();
@@ -644,8 +819,22 @@ namespace ChatPlexMod_SteamMultiplayer
 
         internal void PresentLobby(System.Action p_AfterPresented = null)
         {
+            CancelPendingPresent();
+            IsSelectingSongInSolo = false;
+            IsEditingAvatarFromLobby = false;
+
+            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                return;
+
             void ShowNow()
             {
+                if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+                    return;
+
+                var l_CurMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                if (l_CurMFC != null && (l_CurMFC.isInTransition || l_CurMFC._childFlowCoordinator != null))
+                    return;
+
                 EnsureInputModuleEnabled();
                 var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
                 if (l_FC == null)
@@ -662,17 +851,97 @@ namespace ChatPlexMod_SteamMultiplayer
             }
 
             var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
-            if (l_GameMFC == null || !l_GameMFC.isInTransition)
+            if (l_GameMFC == null)
             {
                 ShowNow();
                 return;
             }
 
-            CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_RunAfterMainFlowTransition(ShowNow));
+            if (l_GameMFC.isInTransition)
+            {
+                m_PendingPresentCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(
+                    Coroutine_RunAfterMainFlowTransition(ShowNow, true)
+                );
+                return;
+            }
+
+            if (l_GameMFC._childFlowCoordinator != null)
+                return;
+
+            ShowNow();
+        }
+
+        public void OpenNativeAvatarEditor()
+        {
+            CancelPendingPresent();
+            IsSelectingSongInSolo = false;
+            IsEditingAvatarFromLobby = true;
+            RefreshAvatarMenuVisibility();
+            UpdateBanner();
+
+            void OpenEditorNow()
+            {
+                try
+                {
+                    if (!IsEditingAvatarFromLobby)
+                        return;
+
+                    var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                    if (l_GameMFC == null
+                        || l_GameMFC._editAvatarFlowCoordinatorHelper == null
+                        || l_GameMFC._childFlowCoordinator != null)
+                    {
+                        IsEditingAvatarFromLobby = false;
+                        Logger.Instance?.Warning("[SteamMultiplayer.OpenNativeAvatarEditor] MainFlowCoordinator or _editAvatarFlowCoordinatorHelper unavailable.");
+                        PresentLobby();
+                        return;
+                    }
+
+                    l_GameMFC._goToMultiplayerAfterAvatarCreation = false;
+                    l_GameMFC._editAvatarFlowCoordinatorHelper.Show(
+                        l_GameMFC,
+                        backButtonVisible: true,
+                        immediately: false,
+                        replaceTopViewController: false
+                    );
+                    EnsureInputModuleEnabled();
+                }
+                catch (System.Exception l_Ex)
+                {
+                    IsEditingAvatarFromLobby = false;
+                    Logger.Instance?.Error("[SteamMultiplayer.OpenNativeAvatarEditor] Error:");
+                    Logger.Instance?.Error(l_Ex);
+                    PresentLobby();
+                }
+            }
+
+            var l_FC = CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance();
+            l_FC?.Dismiss();
+
+            var l_Main = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+            if (l_Main != null && l_Main.isInTransition)
+            {
+                m_PendingPresentCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(
+                    Coroutine_RunAfterMainFlowTransition(
+                        OpenEditorNow,
+                        true,
+                        () =>
+                        {
+                            IsEditingAvatarFromLobby = false;
+                            RefreshAvatarMenuVisibility();
+                            UpdateBanner();
+                        })
+                );
+                return;
+            }
+
+            OpenEditorNow();
         }
 
         internal void OpenNativeSoloSongPicker()
         {
+            CancelPendingPresent();
+            IsEditingAvatarFromLobby = false;
             IsSelectingSongInSolo = true;
             RefreshAvatarMenuVisibility();
             UpdateBanner();
@@ -756,15 +1025,17 @@ namespace ChatPlexMod_SteamMultiplayer
 
                 if (LobbyManager.IsCountingDown)
                 {
-                    m_BannerView?.SetStatus($"<b><color=#FFCC33>STARTING IN {LobbyManager.CountdownSecondsLeft}...</color></b>  |  {LobbyManager.SelectedSong.SongName}");
+                    string l_SafeSong = UI.ScoreFormatHelper.EscapeTMP(LobbyManager.SelectedSong.SongName);
+                    m_BannerView?.SetStatus($"<b><color=#FFCC33>STARTING IN {LobbyManager.CountdownSecondsLeft}...</color></b>  |  {l_SafeSong}");
                     return;
                 }
 
                 var l_Members = LobbyManager.GetMembersSnapshot();
-                var l_Host = l_Members.FirstOrDefault(m => m.IsHost)?.Name ?? "Host";
+                var l_Host = UI.ScoreFormatHelper.EscapeTMP(l_Members.FirstOrDefault(m => m.IsHost)?.Name ?? "Host");
+                var l_SongTitle = UI.ScoreFormatHelper.EscapeTMP(LobbyManager.SelectedSong.SongName);
                 var l_Text = LobbyManager.IsHost
-                    ? $"Now hosting {l_Host} ({l_Members.Count}p)  |  {(IsSelectingSongInSolo ? "Pick a song & press SELECT" : $"Song: {LobbyManager.SelectedSong.SongName}")}"
-                    : $"Connected to {l_Host} ({l_Members.Count}p)  |  Song: {LobbyManager.SelectedSong.SongName}";
+                    ? $"Now hosting {l_Host} ({l_Members.Count}p)  |  {(IsSelectingSongInSolo ? "Pick a song & press SELECT" : $"Song: {l_SongTitle}")}"
+                    : $"Connected to {l_Host} ({l_Members.Count}p)  |  Song: {l_SongTitle}";
 
                 m_BannerView?.SetStatus(l_Text);
             });

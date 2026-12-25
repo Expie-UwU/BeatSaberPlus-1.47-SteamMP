@@ -1,10 +1,47 @@
 namespace ChatPlexMod_SteamMultiplayer.UI
 {
     /// <summary>
-    /// Shared formatting helpers for grades, ping colors, status tags, and match result rows.
+    /// Shared formatting helpers for grades, ping colors, difficulty badges, status tags, and match result rows.
     /// </summary>
     internal static class ScoreFormatHelper
     {
+        internal static string EscapeTMP(string p_Text)
+        {
+            if (string.IsNullOrEmpty(p_Text))
+                return string.Empty;
+
+            return CP_SDK.Unity.TextMeshProU.EscapeString(p_Text);
+        }
+
+        internal static string GetDiffColor(int p_Diff)
+        {
+            switch ((BeatmapDifficulty)p_Diff)
+            {
+                case BeatmapDifficulty.Easy:       return "#3CB371";
+                case BeatmapDifficulty.Normal:     return "#59B0F4";
+                case BeatmapDifficulty.Hard:       return "#FF9800";
+                case BeatmapDifficulty.Expert:     return "#FF4455";
+                case BeatmapDifficulty.ExpertPlus: return "#B565FF";
+                default:                           return "#FFFFFF";
+            }
+        }
+
+        internal static string GetShortDiffCode(int p_Diff)
+        {
+            switch ((BeatmapDifficulty)p_Diff)
+            {
+                case BeatmapDifficulty.Easy:       return "E";
+                case BeatmapDifficulty.Normal:     return "N";
+                case BeatmapDifficulty.Hard:       return "H";
+                case BeatmapDifficulty.Expert:     return "Ex";
+                case BeatmapDifficulty.ExpertPlus: return "Ex+";
+                default:                           return "?";
+            }
+        }
+
+        internal static string FormatDiffBadge(int p_Diff)
+            => $"<color={GetDiffColor(p_Diff)}>[{GetShortDiffCode(p_Diff)}]</color>";
+
         internal static string GetRankLabel(float p_Acc)
         {
             if (p_Acc >= 90f) return "SS";
@@ -79,11 +116,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         {
             string l_Grade = GetRankLabel(p_Accuracy);
             string l_RankColor = GetRankColor(p_Index);
-            string l_Prefix = p_Index == 0 ? "★ #1" : $"#{p_Index + 1}";
+            string l_Prefix = $"#{p_Index + 1}";
             string l_Delta = FormatScoreDelta(p_Index, p_TopScore, p_Score);
             string l_ComboTag = FormatComboTag(p_Failed, p_Quit, p_FullCombo, p_Misses);
             string l_State = GetStatusTag(p_IsPaused, p_Quit, p_Failed, p_Finished, false);
-            return $"<color={l_RankColor}>{l_Prefix}</color> <b>{p_Name}</b> [{l_Grade}] {p_Accuracy:F1}%  {p_Score:N0}{l_Delta} ({p_Combo}x){l_ComboTag} {l_State}";
+            string l_SafeName = EscapeTMP(p_Name);
+            return $"<color={l_RankColor}>{l_Prefix}</color> <b>{l_SafeName}</b> [{l_Grade}] {p_Accuracy:F1}%  {p_Score:N0}{l_Delta} ({p_Combo}x){l_ComboTag} {l_State}";
         }
     }
 }

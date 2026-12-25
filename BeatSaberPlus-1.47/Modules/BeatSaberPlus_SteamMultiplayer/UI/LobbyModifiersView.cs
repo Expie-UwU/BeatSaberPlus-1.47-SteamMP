@@ -40,6 +40,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUISecondaryButton m_FasterBtn;
         private XUISecondaryButton m_SuperFastBtn;
 
+        private XUISecondaryButton m_FreeDiffBtn;
         private XUISecondaryButton m_ResetBtn;
 
         private static readonly Dictionary<string, Sprite> s_Icons = new Dictionary<string, Sprite>();
@@ -190,11 +191,21 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(110f)
                 .SetHeight(47f),
 
-                XUISecondaryButton.Make("Reset Modifiers", () => ToggleModifier(_ => { }, resetAll: true))
-                    .SetFontSize(2.8f)
-                    .SetWidth(38f)
-                    .SetHeight(5.8f)
-                    .Bind(ref m_ResetBtn),
+                XUIHLayout.Make(
+                    XUISecondaryButton.Make("Free Diff: OFF", OnToggleFreeDiffClicked)
+                        .SetFontSize(2.8f)
+                        .SetWidth(42f)
+                        .SetHeight(5.8f)
+                        .Bind(ref m_FreeDiffBtn),
+
+                    XUISecondaryButton.Make("Reset Modifiers", () => ToggleModifier(_ => { }, resetAll: true))
+                        .SetFontSize(2.8f)
+                        .SetWidth(38f)
+                        .SetHeight(5.8f)
+                        .Bind(ref m_ResetBtn)
+                )
+                .SetPadding(0)
+                .SetSpacing(2f),
 
                 XUIText.Make("Host controls shared modifiers.")
                     .SetAlign(TextAlignmentOptions.Center)
@@ -213,6 +224,15 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewActivation()
         {
             RefreshUI();
+        }
+
+        private void OnToggleFreeDiffClicked()
+        {
+            var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
+            if (l_Lobby == null || !l_Lobby.IsInLobby || !l_Lobby.IsHost)
+                return;
+
+            l_Lobby.SetFreeDifficulty(!l_Lobby.FreeDifficulty);
         }
 
         private void ToggleModifier(Action<Network.RoomModifiers> p_Mutate, bool resetAll = false)
@@ -279,14 +299,26 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 UpdateTile(m_FasterBtn,       "_fasterSong",         l_CanEdit, l_Mods.SongSpeed == 1);
                 UpdateTile(m_SuperFastBtn,    "_superFastSong",      l_CanEdit, l_Mods.SongSpeed == 3);
 
+                bool l_FreeDiff = l_Lobby != null && l_Lobby.FreeDifficulty;
+                if (m_FreeDiffBtn != null)
+                {
+                    m_FreeDiffBtn.SetText(l_FreeDiff ? "Free Diff: ON" : "Free Diff: OFF");
+                    m_FreeDiffBtn.SetInteractable(l_CanEdit);
+                    m_FreeDiffBtn.SetBackgroundColor(l_FreeDiff ? s_ActiveBg : s_InactiveBg);
+                }
+
                 m_ResetBtn?.SetInteractable(l_CanEdit);
 
                 if (!l_InLobby)
                     m_HintText?.SetText("Create or join a lobby to configure shared modifiers.");
                 else if (l_CanEdit)
-                    m_HintText?.SetText("Host controls modifiers (synced to all players).");
+                    m_HintText?.SetText(l_FreeDiff
+                        ? "Host controls modifiers. Free Diff ON: players pick own difficulty."
+                        : "Host controls modifiers & Free Diff (synced to all players).");
                 else
-                    m_HintText?.SetText("Host controls room modifiers.");
+                    m_HintText?.SetText(l_FreeDiff
+                        ? "Host controls modifiers. Free Diff ON: pick your own diff in Lobby."
+                        : "Host controls room modifiers.");
             });
         }
     }

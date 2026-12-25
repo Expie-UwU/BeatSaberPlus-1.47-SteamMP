@@ -501,8 +501,10 @@ namespace BeatSaberPlus_GameTweaker.Patches
                     if (l_LoaderType == null)
                         return false;
 
-                    var l_InstanceProp = l_LoaderType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
-                    var l_Instance = l_InstanceProp?.GetValue(null);
+                    var l_InstanceField = l_LoaderType.GetField("Instance", BindingFlags.Public | BindingFlags.Static);
+                    var l_Instance = l_InstanceField != null
+                        ? l_InstanceField.GetValue(null)
+                        : l_LoaderType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
                     if (l_Instance == null)
                         return false;
 

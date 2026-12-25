@@ -19,6 +19,11 @@ namespace ChatPlexMod_SteamMultiplayer
         [JsonProperty] internal bool EnableSoundCues = true;
         [JsonProperty] internal bool AllowClientSongSelect = true;
         [JsonProperty] internal bool ReplaceOnlineButton = true;
+        [JsonProperty] internal bool ShowPodiums = true;
+        [JsonProperty] internal bool ShowLeaderCrown = true;
+        [JsonProperty] internal bool ShowAvatarPopups = true;
+        [JsonProperty] internal int SpectatorPreset = 0;
+        [JsonProperty] internal bool ComfortSnapSpectator = false;
 
         public override string GetRelativePath()
             => $"{CP_SDK.ChatPlexSDK.ProductName}Plus/SteamMultiplayer/Config";

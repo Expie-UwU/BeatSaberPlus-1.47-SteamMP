@@ -19,6 +19,15 @@
         <DependsOn Include="ChatPlexSDK_BS" Version="^6.4.5" />
     </ItemGroup>
 
+    <!-- Plugin Load Order -->
+    <ItemGroup>
+        <LoadAfter Include="BSIPA" />
+        <LoadAfter Include="ChatPlexSDK_BS" />
+        <LoadAfter Include="SongCore" />
+        <LoadAfter Include="BeatSaberMarkupLanguage" />
+        <LoadAfter Include="SiraLocalizer" />
+    </ItemGroup>
+
     <PropertyGroup>
         <BSMTProjectType>BSIPA</BSMTProjectType>
         <GenerateManifest>true</GenerateManifest>
