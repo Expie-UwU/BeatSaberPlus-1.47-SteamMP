@@ -263,7 +263,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 return;
 
             m_SongsLoadedSubscribed = true;
-            CP_SDK_BS.Game.Levels.OnSongsLoaded += OnSongsLoadedHandler;
+            Game.SongsLoadedBridge.OnSongsLoaded += OnSongsLoadedHandler;
         }
 
         private void UnsubscribeSongsLoaded()
@@ -272,7 +272,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 return;
 
             m_SongsLoadedSubscribed = false;
-            CP_SDK_BS.Game.Levels.OnSongsLoaded -= OnSongsLoadedHandler;
+            Game.SongsLoadedBridge.OnSongsLoaded -= OnSongsLoadedHandler;
         }
 
         private void OnSongsLoadedHandler()

@@ -270,6 +270,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
+        internal bool IsHoldingAudioBarrier => m_HeldGameSongController != null;
+
         private void ClearAudioBarrierState()
         {
             if (m_AudioBarrierCoroutine != null)
@@ -469,6 +471,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 CharacteristicSerializedName = m_LobbyManager.SelectedSong?.CharacteristicSerializedName ?? "Standard",
                 Difficulty = m_LobbyManager.SelectedSong?.Difficulty ?? (int)BeatmapDifficulty.Normal,
                 FreeDifficulty = m_LobbyManager.FreeDifficulty,
+                FreeModifiers = m_LobbyManager.FreeModifiers,
                 Modifiers = m_LobbyManager.Modifiers?.Clone(),
                 CurrentSongTime = l_SongTime,
                 SongLength = l_SongLength,
@@ -620,6 +623,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                                 return;
                             }
 
+                            var l_EffectiveMods = p_Packet.FreeModifiers
+                                ? m_LobbyManager.GetEffectiveLocalModifiers(p_Packet.Modifiers)
+                                : p_Packet.Modifiers;
+
                             if (p_Packet.SkipBarrier)
                             {
                                 ExecuteStartBeatmapLevel(
@@ -627,7 +634,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                                     l_CharSO,
                                     l_Difficulty,
                                     l_LevelData,
-                                    p_Packet.Modifiers?.ToGameplayModifiers()
+                                    l_EffectiveMods?.ToGameplayModifiers()
                                 );
                                 return;
                             }
@@ -639,7 +646,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                                 l_CharSO,
                                 l_Difficulty,
                                 l_LevelData,
-                                p_Packet.Modifiers?.ToGameplayModifiers()
+                                l_EffectiveMods?.ToGameplayModifiers()
                             );
 
                             if (m_BarrierCoroutine != null)
@@ -729,23 +736,29 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 var l_ColorScheme = (l_PlayerData != null && l_PlayerData.colorSchemesSettings != null && l_PlayerData.colorSchemesSettings.overrideDefaultColors)
                     ? l_PlayerData.colorSchemesSettings.GetSelectedColorScheme()
                     : null;
+                ColorOverrideType? l_ColorOverrideType = l_PlayerData?.colorSchemesSettings?.colorOverrideType;
 
-                var l_BeatmapKey = p_Level.GetBeatmapKeys().FirstOrDefault(x =>
-                    x.characteristic.SerializedName() == p_CharSO.serializedName && x.difficulty == p_Difficulty);
+                if (!TryFindBeatSaberKey(p_Level, p_CharSO, p_Difficulty, out var l_BeatmapKey))
+                {
+                    var l_Msg = $"Missing beatmap key for '{p_Level.levelID}' ({p_CharSO?.serializedName}/{p_Difficulty})";
+                    Logger.Instance?.Error($"[GameplaySync.ExecuteStartBeatmapLevel] {l_Msg}");
+                    OnLaunchError?.Invoke(l_Msg);
+                    return;
+                }
 
-                CP_SDK_BS.Game.Levels.StartBeatmapLevel(
-                    level: p_Level,
-                    characteristic: p_CharSO,
-                    difficulty: p_Difficulty,
-                    beatmapLevelData: p_LevelData,
-                    overrideEnvironmentSettings: l_PlayerData?.overrideEnvironmentSettings,
-                    colorScheme: l_ColorScheme,
-                    gameplayModifiers: p_Modifiers,
-                    playerSettings: l_PlayerData?.playerSpecificSettings,
-                    songFinishedCallback: p_SaveLocalProgress
+                StartStandardBeatmapLevel(
+                    p_Level: p_Level,
+                    p_BeatmapKey: l_BeatmapKey,
+                    p_BeatmapLevelData: p_LevelData,
+                    p_OverrideEnvironmentSettings: l_PlayerData?.overrideEnvironmentSettings,
+                    p_ColorScheme: l_ColorScheme,
+                    p_ColorOverrideType: l_ColorOverrideType,
+                    p_GameplayModifiers: p_Modifiers,
+                    p_PlayerSettings: l_PlayerData?.playerSpecificSettings,
+                    p_SongFinishedCallback: p_SaveLocalProgress
                         ? (Action<StandardLevelScenesTransitionSetupData, LevelCompletionResults>)((p_Transition, p_Results) => SaveLocalBeatSaberProgress(l_BeatmapKey, p_Results))
                         : null,
-                    practiceSettings: p_PracticeSettings
+                    p_PracticeSettings: p_PracticeSettings
                 );
             }
             catch (Exception l_Ex)
@@ -760,6 +773,96 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             {
                 IsLaunchingFromSync = false;
             }
+        }
+
+        private static bool TryFindBeatSaberKey(
+            BeatmapLevel p_Level,
+            BeatmapCharacteristicSO p_CharSO,
+            BeatmapDifficulty p_Difficulty,
+            out BeatmapKey p_BeatmapKey)
+        {
+            p_BeatmapKey = default;
+            if (p_Level == null || p_CharSO == null)
+                return false;
+
+            foreach (var l_Key in p_Level.GetBeatmapKeys())
+            {
+                if (l_Key.gameplayType != GameplayType.BeatSaber)
+                    continue;
+                if (l_Key.characteristic.SerializedName() != p_CharSO.serializedName)
+                    continue;
+                if (l_Key.difficulty != p_Difficulty)
+                    continue;
+
+                p_BeatmapKey = l_Key;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Launches a BeatmapLevel directly through Beat Saber's MenuTransitionsHelper so PracticeSettings
+        /// (late-join spectate) works without depending on custom ChatPlexSDK_BS overloads.
+        /// </summary>
+        private static void StartStandardBeatmapLevel(
+            BeatmapLevel p_Level,
+            BeatmapKey p_BeatmapKey,
+            IBeatmapLevelData p_BeatmapLevelData,
+            OverrideEnvironmentSettings p_OverrideEnvironmentSettings,
+            ColorScheme p_ColorScheme,
+            ColorOverrideType? p_ColorOverrideType,
+            GameplayModifiers p_GameplayModifiers,
+            PlayerSpecificSettings p_PlayerSettings,
+            Action<StandardLevelScenesTransitionSetupData, LevelCompletionResults> p_SongFinishedCallback,
+            PracticeSettings p_PracticeSettings,
+            string p_MenuButtonText = "Menu")
+        {
+            var l_Solo = Resources.FindObjectsOfTypeAll<SoloFreePlayFlowCoordinator>()
+                .FirstOrDefault(x => x._menuTransitionsHelper != null && x._environmentsListModel != null);
+
+            MenuTransitionsHelper l_Transitions = l_Solo?._menuTransitionsHelper;
+            EnvironmentsListModel l_Environments = l_Solo?._environmentsListModel;
+
+            if (l_Transitions == null || l_Environments == null)
+            {
+                var l_Main = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>()
+                    .FirstOrDefault(x => x._menuTransitionsHelper != null);
+                var l_Simple = Resources.FindObjectsOfTypeAll<SimpleLevelStarter>()
+                    .FirstOrDefault(x => x._environmentsListModel != null);
+
+                l_Transitions = l_Transitions ?? l_Main?._menuTransitionsHelper ?? l_Simple?._menuTransitionsHelper;
+                l_Environments = l_Environments ?? l_Simple?._environmentsListModel;
+            }
+
+            if (l_Transitions == null || l_Environments == null)
+                throw new InvalidOperationException("Invalid MenuTransitionsHelper or EnvironmentsListModel");
+
+            CP_SDK_BS.Game.Scoring.BeatLeader_ManualWarmUpSubmission();
+
+            var l_AdditionalInfo = new GameplayAdditionalInformation(
+                backButtonText: p_MenuButtonText
+            );
+
+            l_Transitions.StartStandardLevel(
+                gameMode: GameMode.Solo,
+                beatmapKey: in p_BeatmapKey,
+                beatmapLevel: p_Level,
+                overrideEnvironmentSettings: p_OverrideEnvironmentSettings,
+                playerOverrideColorScheme: p_ColorScheme,
+                playerOverrideLightshowColors: p_ColorScheme != null && p_ColorOverrideType == ColorOverrideType.All,
+                gameplayModifiers: p_GameplayModifiers ?? new GameplayModifiers(),
+                playerSpecificSettings: p_PlayerSettings ?? new PlayerSpecificSettings(),
+                practiceSettings: p_PracticeSettings,
+                environmentsListModel: l_Environments,
+                gameplayAdditionalInformation: l_AdditionalInfo,
+                beforeSceneSwitchToGameplayCallback: null,
+                afterSceneSwitchToGameplayCallback: null,
+                levelFinishedCallback: p_SongFinishedCallback,
+                levelRestartedCallback: null,
+                // 1.47 accepts either the injected model or explicit data, never both.
+                beatmapLevelData: l_Transitions._beatmapLevelsModel == null ? p_BeatmapLevelData : null
+            );
         }
 
         private static void SaveLocalBeatSaberProgress(BeatmapKey p_BeatmapKey, LevelCompletionResults p_Results)
@@ -812,6 +915,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LastSongTimeBroadcast = 0f;
             m_LastSpectatorSeekTime = 0f;
             m_AudioBarrierAlreadyReleasedForLevel = false;
+            Patches.NonBlockingPauseState.Reset();
 
             bool l_LateJoin = PendingLateJoinSpectate;
             PendingLateJoinSpectate = false;
@@ -1186,6 +1290,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_PauseController.didResumeEvent -= OnDidResume;
                 m_PauseController = null;
             }
+            Patches.NonBlockingPauseState.Reset();
         }
 
         private void OnDidPause()
@@ -1213,7 +1318,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void OnGameEnergyReached0()
         {
-            var l_Mods = m_LobbyManager.Modifiers;
+            var l_Mods = m_LobbyManager.GetEffectiveLocalModifiers();
             if (l_Mods != null && l_Mods.NoFail && !l_Mods.InstaFail && !l_Mods.BatteryLives)
                 return;
 
@@ -1783,8 +1888,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     m_SavedCenterAdjust.transform.rotation = m_SpecCurrentRot;
                 }
 
-                // Ignore spectator triggers/keys and auto-fail while the native Pause menu is open
-                if (m_SpectatingGameplayManager != null && m_SpectatingGameplayManager._gameState != StandardLevelGameplayManager.GameState.Playing)
+                // Ignore spectator triggers/keys and auto-fail while the Pause menu (native or non-blocking) is open
+                if (Patches.NonBlockingPauseState.IsOpen
+                    || (m_SpectatingGameplayManager != null && m_SpectatingGameplayManager._gameState != StandardLevelGameplayManager.GameState.Playing))
                 {
                     l_PrevRightTrigger = false;
                     l_LeftTriggerHoldTime = 0f;

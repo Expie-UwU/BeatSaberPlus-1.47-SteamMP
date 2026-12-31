@@ -24,6 +24,8 @@ namespace ChatPlexMod_SteamMultiplayer
         [JsonProperty] internal bool ShowPodiums = true;
         [JsonProperty] internal bool ShowLeaderCrown = true;
         [JsonProperty] internal bool ShowAvatarPopups = true;
+        [JsonProperty] internal bool NonBlockingPause = true;
+        [JsonProperty] internal bool UseRealSaberModels = true;
         [JsonProperty] internal int SpectatorPreset = 0;
         [JsonProperty] internal bool ComfortSnapSpectator = false;
         [JsonProperty] internal string Language = "en";

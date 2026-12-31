@@ -25,6 +25,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIText m_ShowNameTagsLabel;
         private XUIText m_ShowPodiumsLabel;
         private XUIText m_ShowLeaderCrownLabel;
+        private XUIText m_NonBlockingPauseLabel;
 
         private XUIText m_ShowSabersInMenuLabel;
         private XUIText m_ShowAvatarPopupsLabel;
@@ -32,6 +33,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIText m_SoundCuesLabel;
         private XUIText m_ClientSongPickLabel;
         private XUIText m_ReplaceOnlineLabel;
+        private XUIText m_UseRealSabersLabel;
 
         private XUIText m_MaxPlayersLabel;
         private XUIText m_HUDScaleLabel;
@@ -44,6 +46,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIToggle m_ShowNameTagsToggle;
         private XUIToggle m_ShowPodiumsToggle;
         private XUIToggle m_ShowLeaderCrownToggle;
+        private XUIToggle m_NonBlockingPauseToggle;
 
         private XUIToggle m_ShowSabersInMenuToggle;
         private XUIToggle m_ShowAvatarPopupsToggle;
@@ -51,6 +54,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private XUIToggle m_EnableSoundCuesToggle;
         private XUIToggle m_AllowClientSongSelectToggle;
         private XUIToggle m_ReplaceOnlineButtonToggle;
+        private XUIToggle m_UseRealSabersToggle;
 
         private XUISlider m_MaxPlayersSlider;
         private XUISlider m_HUDScaleSlider;
@@ -160,11 +164,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         MakeToggleRow("3D Avatars",       l_Cfg.ShowAvatars,          ref m_ShowAvatarsLabel,      ref m_ShowAvatarsToggle,          _ => OnSettingChanged()),
                         MakeToggleRow("Avatar NameTags",  l_Cfg.ShowNameTags,         ref m_ShowNameTagsLabel,     ref m_ShowNameTagsToggle,         _ => OnSettingChanged()),
                         MakeToggleRow("3D Podiums",       l_Cfg.ShowPodiums,          ref m_ShowPodiumsLabel,      ref m_ShowPodiumsToggle,          _ => OnSettingChanged()),
-                        MakeToggleRow("Leader Crown",     l_Cfg.ShowLeaderCrown,      ref m_ShowLeaderCrownLabel,  ref m_ShowLeaderCrownToggle,      _ => OnSettingChanged())
+                        MakeToggleRow("Leader Crown",     l_Cfg.ShowLeaderCrown,      ref m_ShowLeaderCrownLabel,  ref m_ShowLeaderCrownToggle,      _ => OnSettingChanged()),
+                        MakeToggleRow("No-Desync Pause",  l_Cfg.NonBlockingPause,     ref m_NonBlockingPauseLabel, ref m_NonBlockingPauseToggle,     _ => OnSettingChanged())
                     )
                     .SetWidth(52f)
                     .SetPadding(1)
-                    .SetSpacing(0.55f),
+                    .SetSpacing(0.38f),
 
                     XUIVLayout.Make(
                         MakeToggleRow("Sabers in Menu",   l_Cfg.ShowSabersInMenu,     ref m_ShowSabersInMenuLabel, ref m_ShowSabersInMenuToggle,     _ => OnSettingChanged()),
@@ -172,11 +177,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         MakeToggleRow("Spectator Snap",   l_Cfg.ComfortSnapSpectator, ref m_ComfortSnapLabel,      ref m_ComfortSnapSpectatorToggle, _ => OnSettingChanged()),
                         MakeToggleRow("Sound Cues",       l_Cfg.EnableSoundCues,      ref m_SoundCuesLabel,        ref m_EnableSoundCuesToggle,      _ => OnSettingChanged()),
                         MakeToggleRow("Client Song Pick", l_Cfg.AllowClientSongSelect,ref m_ClientSongPickLabel,   ref m_AllowClientSongSelectToggle,_ => OnSettingChanged()),
-                        MakeToggleRow("Online -> SteamMP",l_Cfg.ReplaceOnlineButton,  ref m_ReplaceOnlineLabel,    ref m_ReplaceOnlineButtonToggle,  _ => OnSettingChanged())
+                        MakeToggleRow("Online -> SteamMP",l_Cfg.ReplaceOnlineButton,  ref m_ReplaceOnlineLabel,    ref m_ReplaceOnlineButtonToggle,  _ => OnSettingChanged()),
+                        MakeToggleRow("Real Sabers",      l_Cfg.UseRealSaberModels,   ref m_UseRealSabersLabel,    ref m_UseRealSabersToggle,        _ => OnSettingChanged())
                     )
                     .SetWidth(52f)
                     .SetPadding(1)
-                    .SetSpacing(0.55f)
+                    .SetSpacing(0.38f)
                 )
                 .SetWidth(110f)
                 .SetPadding(1)
@@ -267,6 +273,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_ShowNameTagsLabel?.SetText(SMLoc.Pick("NameTags", "Имена над гол."));
                 m_ShowPodiumsLabel?.SetText(SMLoc.Pick("3D Podiums", "3D-подиумы"));
                 m_ShowLeaderCrownLabel?.SetText(SMLoc.Pick("Leader Crown", "Корона лидера"));
+                m_NonBlockingPauseLabel?.SetText(SMLoc.Pick("No-Desync Pause", "Пауза без стопа"));
 
                 m_ShowSabersInMenuLabel?.SetText(SMLoc.Pick("Sabers in Menu", "Мечи в меню"));
                 m_ShowAvatarPopupsLabel?.SetText(SMLoc.Pick("3D FX Popups", "3D-попапы"));
@@ -274,6 +281,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_SoundCuesLabel?.SetText(SMLoc.Pick("Sound Cues", "Звуки лобби"));
                 m_ClientSongPickLabel?.SetText(SMLoc.Pick("Client Song Pick", "Выбор гостями"));
                 m_ReplaceOnlineLabel?.SetText(SMLoc.Pick("Online -> SteamMP", "Online в SteamMP"));
+                m_UseRealSabersLabel?.SetText(SMLoc.Pick("Real Sabers", "Реальные мечи"));
 
                 m_MaxPlayersLabel?.SetText(SMLoc.Pick("Max Players", "Макс. игроков"));
                 m_HUDScaleLabel?.SetText(SMLoc.Pick("HUD Scale", "Масштаб HUD"));
@@ -292,6 +300,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_ShowNameTagsToggle?.SetValue(l_Cfg.ShowNameTags, false);
                     m_ShowPodiumsToggle?.SetValue(l_Cfg.ShowPodiums, false);
                     m_ShowLeaderCrownToggle?.SetValue(l_Cfg.ShowLeaderCrown, false);
+                    m_NonBlockingPauseToggle?.SetValue(l_Cfg.NonBlockingPause, false);
 
                     m_ShowSabersInMenuToggle?.SetValue(l_Cfg.ShowSabersInMenu, false);
                     m_ShowAvatarPopupsToggle?.SetValue(l_Cfg.ShowAvatarPopups, false);
@@ -299,6 +308,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_EnableSoundCuesToggle?.SetValue(l_Cfg.EnableSoundCues, false);
                     m_AllowClientSongSelectToggle?.SetValue(l_Cfg.AllowClientSongSelect, false);
                     m_ReplaceOnlineButtonToggle?.SetValue(l_Cfg.ReplaceOnlineButton, false);
+                    m_UseRealSabersToggle?.SetValue(l_Cfg.UseRealSaberModels, false);
 
                     m_MaxPlayersSlider?.SetValue(Mathf.Clamp(l_Cfg.MaxPlayers, 2, 16), false);
                     m_HUDScaleSlider?.SetValue(Mathf.Clamp(l_Cfg.HUDScale, 0.5f, 1.5f), false);
@@ -323,6 +333,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (m_ShowNameTagsToggle?.Element != null)          l_Cfg.ShowNameTags          = m_ShowNameTagsToggle.Element.GetValue();
             if (m_ShowPodiumsToggle?.Element != null)           l_Cfg.ShowPodiums           = m_ShowPodiumsToggle.Element.GetValue();
             if (m_ShowLeaderCrownToggle?.Element != null)       l_Cfg.ShowLeaderCrown       = m_ShowLeaderCrownToggle.Element.GetValue();
+            if (m_NonBlockingPauseToggle?.Element != null)      l_Cfg.NonBlockingPause      = m_NonBlockingPauseToggle.Element.GetValue();
 
             if (m_ShowSabersInMenuToggle?.Element != null)      l_Cfg.ShowSabersInMenu      = m_ShowSabersInMenuToggle.Element.GetValue();
             if (m_ShowAvatarPopupsToggle?.Element != null)      l_Cfg.ShowAvatarPopups      = m_ShowAvatarPopupsToggle.Element.GetValue();
@@ -330,6 +341,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (m_EnableSoundCuesToggle?.Element != null)       l_Cfg.EnableSoundCues       = m_EnableSoundCuesToggle.Element.GetValue();
             if (m_AllowClientSongSelectToggle?.Element != null) l_Cfg.AllowClientSongSelect = m_AllowClientSongSelectToggle.Element.GetValue();
             if (m_ReplaceOnlineButtonToggle?.Element != null)   l_Cfg.ReplaceOnlineButton   = m_ReplaceOnlineButtonToggle.Element.GetValue();
+            if (m_UseRealSabersToggle?.Element != null)         l_Cfg.UseRealSaberModels    = m_UseRealSabersToggle.Element.GetValue();
 
             if (m_MaxPlayersSlider?.Element != null)            l_Cfg.MaxPlayers            = Mathf.Clamp(Mathf.RoundToInt(m_MaxPlayersSlider.Element.GetValue()), 2, 16);
             if (m_HUDScaleSlider?.Element != null)              l_Cfg.HUDScale              = Mathf.Clamp(m_HUDScaleSlider.Element.GetValue(), 0.5f, 1.5f);

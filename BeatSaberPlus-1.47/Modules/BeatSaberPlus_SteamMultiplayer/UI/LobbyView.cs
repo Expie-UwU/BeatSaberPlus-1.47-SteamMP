@@ -946,7 +946,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     l_Pill = isHostLabel(l_IsHost);
 
                 string l_FreeDiffTag = l_FreeDiff ? $" <color=#55FF88>[{SMLoc.Pick("FREE DIFF", "СВОЯ СЛОЖН.")}]</color>" : string.Empty;
-                m_ActiveHeaderText?.SetText($"<b>SteamMP</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>  {l_Pill}  <color=#B8C6DB>({l_Members.Count}/{Math.Max(2, SMConfig.Instance.MaxPlayers)})</color>{l_FreeDiffTag}");
+                string l_FreeModsTag = l_Lobby.FreeModifiers ? $" <color=#55CCFF>[{SMLoc.Pick("FREE MODS", "СВОИ МОДЫ")}]</color>" : string.Empty;
+                m_ActiveHeaderText?.SetText($"<b>SteamMP</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>  {l_Pill}  <color=#B8C6DB>({l_Members.Count}/{Math.Max(2, SMConfig.Instance.MaxPlayers)})</color>{l_FreeDiffTag}{l_FreeModsTag}");
 
                 m_InviteBtn?.SetText(SMLoc.Pick("Invite", "Инвайт"));
                 m_ActiveAvatarBtn?.SetText(SMLoc.Pick("Avatar", "Аватар"));

@@ -646,7 +646,8 @@ namespace CP_SDK_BS.Game
 
             foreach (var l_BeatmapKey in p_BeatmapLevel.GetBeatmapKeys())
             {
-                if (l_BeatmapKey.characteristic.SerializedName() != p_BeatmapCharacteristicSO.serializedName)
+                if (l_BeatmapKey.gameplayType                    != GameplayType.BeatSaber ||
+                    l_BeatmapKey.characteristic.SerializedName() != p_BeatmapCharacteristicSO.serializedName)
                     continue;
                 if (l_BeatmapKey.difficulty != p_BeatmapDifficulty)
                     continue;
@@ -923,7 +924,6 @@ namespace CP_SDK_BS.Game
         /// <param name="playerSettings">Player settings</param>
         /// <param name="songFinishedCallback">Callback when the song is finished</param>
         /// <param name="menuButtonText">Menu button text</param>
-        /// <param name="practiceSettings">Optional practice settings (e.g. start time / song speed for late-join spectate)</param>
         public static void StartBeatmapLevel(BeatmapLevel                            level,
                                              BeatmapCharacteristicSO                 characteristic,
                                              BeatmapDifficulty                       difficulty,
@@ -934,47 +934,66 @@ namespace CP_SDK_BS.Game
                                              GameplayModifiers                       gameplayModifiers                                             = null,
                                              PlayerSpecificSettings                  playerSettings                                                = null,
                                              Action<StandardLevelScenesTransitionSetupData, LevelCompletionResults>   songFinishedCallback = null,
-                                             string                                  menuButtonText                                                = "Menu",
-                                             PracticeSettings                        practiceSettings                                              = null)
+                                             string                                  menuButtonText                                                = "Menu")
         {
             if (level == null)
                 return;
 
-            if (m_MenuTransitionsHelper == null)
-                m_MenuTransitionsHelper = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper
-                                       ?? Resources.FindObjectsOfTypeAll<SimpleLevelStarter>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper;
+            // Get the menu-scoped Zenject services from the active solo coordinator (1.47.0 upstream pattern).
+            var l_Solo = Resources.FindObjectsOfTypeAll<SoloFreePlayFlowCoordinator>()
+                .FirstOrDefault(x => x._menuTransitionsHelper != null && x._environmentsListModel != null);
 
-            if (!m_SimpleLevelStarter)
-                m_SimpleLevelStarter = Resources.FindObjectsOfTypeAll<SimpleLevelStarter>().FirstOrDefault();
+            MenuTransitionsHelper l_Transitions = l_Solo?._menuTransitionsHelper;
+            EnvironmentsListModel l_Environments = l_Solo?._environmentsListModel;
 
-            if (m_MenuTransitionsHelper != null && m_SimpleLevelStarter)
+            if (l_Transitions == null || l_Environments == null)
+            {
+                if (m_MenuTransitionsHelper == null)
+                    m_MenuTransitionsHelper = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper
+                                           ?? Resources.FindObjectsOfTypeAll<SimpleLevelStarter>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper;
+
+                if (!m_SimpleLevelStarter)
+                    m_SimpleLevelStarter = Resources.FindObjectsOfTypeAll<SimpleLevelStarter>().FirstOrDefault();
+
+                l_Transitions = l_Transitions ?? m_MenuTransitionsHelper;
+                l_Environments = l_Environments ?? m_SimpleLevelStarter?._environmentsListModel;
+            }
+
+            if (l_Transitions != null && l_Environments != null)
             {
                 try
                 {
+                    if (!BeatmapLevel_TryGetBeatmapKey(level, characteristic, difficulty, out BeatmapKey l_BeatmapKey))
+                    {
+                        CP_SDK.ChatPlexSDK.Logger.Error(
+                            $"[CP_SDK_BS.Game][Level.StartBeatmapLevel] Missing beatmap key for '{level.levelID}', '{characteristic?.serializedName}'/'{difficulty}'");
+                        return;
+                    }
+
                     Scoring.BeatLeader_ManualWarmUpSubmission();
 
-                    var l_BeatmapKey = level.GetBeatmapKeys().FirstOrDefault(x => x.characteristic.SerializedName() == characteristic.serializedName && x.difficulty == difficulty);
                     var gameplayAdditionInfo = new GameplayAdditionalInformation(
                         backButtonText: menuButtonText
                     );
 
-                    m_MenuTransitionsHelper.StartStandardLevel(
+                    l_Transitions.StartStandardLevel(
                         gameMode:                               GameMode.Solo,
                         beatmapKey:                             in l_BeatmapKey,
                         beatmapLevel:                           level,
                         overrideEnvironmentSettings:            overrideEnvironmentSettings,
                         playerOverrideColorScheme:              colorScheme,
-                        playerOverrideLightshowColors:          colorOverrideType == ColorOverrideType.All ? true : false,
+                        playerOverrideLightshowColors:          colorScheme != null && colorOverrideType == ColorOverrideType.All,
                         gameplayModifiers:                      gameplayModifiers ?? new GameplayModifiers(),
                         playerSpecificSettings:                 playerSettings ?? new PlayerSpecificSettings(),
-                        practiceSettings:                       practiceSettings,
-                        environmentsListModel:                  m_SimpleLevelStarter._environmentsListModel,
+                        practiceSettings:                       null,
+                        environmentsListModel:                  l_Environments,
                         gameplayAdditionalInformation:          gameplayAdditionInfo,
                         beforeSceneSwitchToGameplayCallback:    null,
                         afterSceneSwitchToGameplayCallback:     null,
                         levelFinishedCallback:                  songFinishedCallback,
                         levelRestartedCallback:                 null,
-                        beatmapLevelData:                       null
+                        // 1.47 accepts either the injected model or explicit data, never both.
+                        beatmapLevelData:                       l_Transitions._beatmapLevelsModel == null ? beatmapLevelData : null
                     );
                 }
                 catch (Exception l_Exception)
@@ -1000,11 +1019,7 @@ namespace CP_SDK_BS.Game
             if (m_BeatmapLevelsModel == null)
                 m_BeatmapLevelsModel = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._beatmapLevelsModel != null)?._beatmapLevelsModel;
 
-            if (m_MenuTransitionsHelper == null)
-                m_MenuTransitionsHelper = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper
-                                       ?? Resources.FindObjectsOfTypeAll<SimpleLevelStarter>().FirstOrDefault(x => x._menuTransitionsHelper != null)?._menuTransitionsHelper;
-
-            if (m_BeatmapLevelsModel != null && m_MenuTransitionsHelper != null)
+            if (m_BeatmapLevelsModel?._entitlements != null)
             {
                 m_GetLevelCancellationTokenSource?.Cancel();
                 m_GetLevelCancellationTokenSource = new CancellationTokenSource();
@@ -1014,14 +1029,13 @@ namespace CP_SDK_BS.Game
                 LoadBeatmapLevelDataResult? l_Result = null;
                 try
                 {
-                    var l_BeatmapLevelDataVersion = await m_MenuTransitionsHelper._beatmapLevelsEntitlementModel.GetLevelDataVersionAsync(p_LevelID, l_Token);
+                    var l_BeatmapLevelDataVersion = await m_BeatmapLevelsModel._entitlements.GetLevelDataVersionAsync(p_LevelID, l_Token);
                     l_Token.ThrowIfCancellationRequested();
                     l_Result = await m_BeatmapLevelsModel.LoadBeatmapLevelDataAsync(p_LevelID, l_BeatmapLevelDataVersion, l_Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException l_Exception)
+                catch (OperationCanceledException) when (l_Token.IsCancellationRequested)
                 {
-                    CP_SDK.ChatPlexSDK.Logger.Error($"[CP_SDK_BS.Game][Level.LoadIBeatmapLevelDataAsync] Error:");
-                    CP_SDK.ChatPlexSDK.Logger.Error(l_Exception);
+                    return null;
                 }
 
                 if (l_Result?.isError == true || l_Result?.beatmapLevelData == null)

@@ -13,6 +13,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
     {
         private const int Channel = 0;
         private const int BinaryChannel = 1;
+        private const uint MaxJsonPacketSize = 262144;
+        private const uint MaxBinaryPacketSize = 4096;
+        private const int MaxPacketsPerFrame = 128;
 
         private readonly SteamLobbyManager m_LobbyManager;
         private Callback<P2PSessionRequest_t> m_P2PSessionRequest;
@@ -97,6 +100,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private void OnP2PSessionConnectFail(P2PSessionConnectFail_t p_Callback)
         {
             Logger.Instance?.Warning($"[SteamP2PTransport] P2P session connect failed for {p_Callback.m_steamIDRemote}: {(EP2PSessionError)p_Callback.m_eP2PSessionError}");
+            if (SteamAPI.IsSteamRunning())
+                SteamNetworking.CloseP2PSessionWithUser(p_Callback.m_steamIDRemote);
         }
 
         private void OnP2PSessionRequested(P2PSessionRequest_t p_Request)
@@ -189,16 +194,27 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                 SteamAPI.RunCallbacks();
 
-                while (SteamNetworking.IsP2PPacketAvailable(out uint l_MsgSize, Channel))
+                int l_JsonRead = 0;
+                while (l_JsonRead < MaxPacketsPerFrame && SteamNetworking.IsP2PPacketAvailable(out uint l_MsgSize, Channel))
                 {
                     if (l_MsgSize == 0)
                         break;
+
+                    if (l_MsgSize > MaxJsonPacketSize)
+                    {
+                        if (!SteamNetworking.ReadP2PPacket(m_RecvBuffer, (uint)m_RecvBuffer.Length, out _, out CSteamID l_DropId, Channel))
+                            break;
+                        Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Dropped oversized channel 0 packet ({l_MsgSize} bytes) from {l_DropId}");
+                        ++l_JsonRead;
+                        continue;
+                    }
 
                     if (l_MsgSize > m_RecvBuffer.Length)
                         m_RecvBuffer = new byte[l_MsgSize];
 
                     if (SteamNetworking.ReadP2PPacket(m_RecvBuffer, l_MsgSize, out uint l_ReadSize, out CSteamID l_RemoteId, Channel))
                     {
+                        ++l_JsonRead;
                         try
                         {
                             var l_Json = Encoding.UTF8.GetString(m_RecvBuffer, 0, (int)l_ReadSize);
@@ -211,18 +227,33 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Channel 0 packet error from {l_RemoteId}: {l_PktEx.Message}");
                         }
                     }
+                    else
+                    {
+                        break;
+                    }
                 }
 
-                while (SteamNetworking.IsP2PPacketAvailable(out uint l_BinSize, BinaryChannel))
+                int l_BinRead = 0;
+                while (l_BinRead < MaxPacketsPerFrame && SteamNetworking.IsP2PPacketAvailable(out uint l_BinSize, BinaryChannel))
                 {
                     if (l_BinSize == 0)
                         break;
+
+                    if (l_BinSize > MaxBinaryPacketSize)
+                    {
+                        if (!SteamNetworking.ReadP2PPacket(m_BinaryRecvBuffer, (uint)m_BinaryRecvBuffer.Length, out _, out CSteamID l_DropId, BinaryChannel))
+                            break;
+                        Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Dropped oversized channel 1 packet ({l_BinSize} bytes) from {l_DropId}");
+                        ++l_BinRead;
+                        continue;
+                    }
 
                     if (l_BinSize > m_BinaryRecvBuffer.Length)
                         m_BinaryRecvBuffer = new byte[l_BinSize];
 
                     if (SteamNetworking.ReadP2PPacket(m_BinaryRecvBuffer, l_BinSize, out uint l_ReadSize, out CSteamID l_RemoteId, BinaryChannel))
                     {
+                        ++l_BinRead;
                         try
                         {
                             OnBinaryPacketReceived?.Invoke(l_RemoteId, m_BinaryRecvBuffer, (int)l_ReadSize);
@@ -231,6 +262,10 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         {
                             Logger.Instance?.Warning($"[SteamP2PTransport.Poll] Channel 1 binary packet error from {l_RemoteId}: {l_BinEx.Message}");
                         }
+                    }
+                    else
+                    {
+                        break;
                     }
                 }
 

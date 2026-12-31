@@ -16,7 +16,7 @@
     <!-- Plugin Dependencies -->
     <ItemGroup>
         <DependsOn Include="BSIPA" Version="^4.3.0" />
-        <DependsOn Include="ChatPlexSDK_BS" Version="^1.5.0" />
+        <DependsOn Include="ChatPlexSDK_BS" Version=">=1.5.0" />
     </ItemGroup>
 
     <!-- Plugin Load Order -->

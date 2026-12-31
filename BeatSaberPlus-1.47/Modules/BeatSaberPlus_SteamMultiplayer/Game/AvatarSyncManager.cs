@@ -23,6 +23,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
     {
         private const float SendInterval = 0.033f;
         private const float PoseSmoothRate = 28f;
+        private const float PoseJitterBufferDelay = 0.085f;
+        private const float PoseJitterSmoothRate = 40f;
+        private const float ClockOffsetSlewRate = 0.05f;
+        private const float ClockOffsetHardResyncThreshold = 0.35f;
+        private const int PoseJitterBufferCapacity = 16;
         private const float MaxVelocityLeadSeconds = 0.025f;
         private const float VelocityLeadDecaySeconds = 0.060f;
         private const float MaxHandSpeedMps = 18f;
@@ -138,6 +143,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public GameObject RightSaberRoot;
             public GameObject LeftBladeGroup;
             public GameObject RightBladeGroup;
+            public SaberModelController LeftSaberModel;
+            public SaberModelController RightSaberModel;
+            public bool BuiltWithRealSabers;
             public RemoteSaberRibbonTrail LeftTrail;
             public RemoteSaberRibbonTrail RightTrail;
 
@@ -165,10 +173,31 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public Vector3 RightAngAxis = Vector3.up;
             public float RightAngSpeedDeg;
 
+            public struct PoseSample
+            {
+                public float SenderTime;
+                public float LocalRxTime;
+                public Vector3 HeadPos;
+                public Quaternion HeadRot;
+                public Vector3 LeftPos;
+                public Quaternion LeftRot;
+                public Vector3 RightPos;
+                public Quaternion RightRot;
+            }
+
             public float LastPoseRxTime;
             public bool HasPose;
             public bool NeedsSnapPose;
             public int LastPoseFrame = -1;
+
+            // Timestamped circular jitter buffer (zero per-frame allocations)
+            public readonly PoseSample[] PoseBuffer = new PoseSample[PoseJitterBufferCapacity];
+            public int PoseBufferHead;
+            public int PoseBufferCount;
+            public bool HasClockOffset;
+            public float ClockOffset;
+            public float LastSenderTime;
+            public bool UsesTimestampedBuffer;
 
             // Skin / light state cache
             public string AppliedSkinSignature;
@@ -349,6 +378,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LobbyManager.OnStateChanged += OnLobbyStateChanged;
             m_LobbyManager.OnScoreChanged += RefreshAvatarTagsOnly;
             m_LobbyManager.OnRemotePlayerScoreUpdated += HandleRemotePlayerScoreUpdated;
+            SaberModelProvider.OnTemplateReady += ScheduleSyncAvatars;
+
+            if (SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels)
+                SaberModelProvider.Init();
 
             m_PumpObject = new GameObject("BSPlus_SteamMultiplayer_AvatarPump");
             GameObject.DontDestroyOnLoad(m_PumpObject);
@@ -378,6 +411,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (SMConfig.Instance != null && !SMConfig.Instance.ShowAvatarPopups)
                 DeactivateAllPopups();
 
+            if (SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && !SaberModelProvider.IsReady)
+                SaberModelProvider.Init();
+
             ScheduleSyncAvatars();
         }
 
@@ -395,6 +431,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_LobbyManager.OnScoreChanged -= RefreshAvatarTagsOnly;
                 m_LobbyManager.OnRemotePlayerScoreUpdated -= HandleRemotePlayerScoreUpdated;
             }
+            SaberModelProvider.OnTemplateReady -= ScheduleSyncAvatars;
+            SaberModelProvider.Shutdown();
 
             DeactivateAllPopups();
             ClearPendingPopups();
@@ -513,6 +551,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (!l_InSupportedScene)
                 return;
+
+            if (SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && !SaberModelProvider.IsReady)
+            {
+                if (p_Scene == CP_SDK.EGenericScene.Menu)
+                    SaberModelProvider.Init();
+                else if (p_Scene == CP_SDK.EGenericScene.Playing)
+                    SaberModelProvider.TryCaptureFromLoadedObjects();
+            }
 
             PublishLocalSkinIfNeeded(true);
             SyncLobbyAvatars();
@@ -1517,8 +1563,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 bool l_ShowPodium = l_ShowVisual && SMConfig.Instance.ShowPodiums && !l_IsSpectated;
                 bool l_ShowTag = l_ShowVisual && SMConfig.Instance.ShowNameTags && !l_IsSpectated;
 
-                // If a tracking-only spectator avatar now needs visuals (e.g., user re-enabled ShowAvatars), upgrade it
-                if (l_Existing != null && l_Existing.IsTrackingOnly && l_ShowVisual)
+                // If a tracking-only spectator avatar now needs visuals (or saber style changed), rebuild it
+                bool l_WantRealSabers = SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && SaberModelProvider.IsReady;
+                if (l_Existing != null && l_ShowVisual
+                    && (l_Existing.IsTrackingOnly || l_Existing.BuiltWithRealSabers != l_WantRealSabers))
                 {
                     var l_Old = l_Existing;
                     m_Avatars.Remove(l_SteamId);
@@ -1613,6 +1661,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             p_To.LastPoseRxTime = p_From.LastPoseRxTime;
             p_To.HasPose = p_From.HasPose;
             p_To.NeedsSnapPose = p_From.HasPose;
+            p_To.PoseBufferHead = p_From.PoseBufferHead;
+            p_To.PoseBufferCount = p_From.PoseBufferCount;
+            p_To.HasClockOffset = p_From.HasClockOffset;
+            p_To.ClockOffset = p_From.ClockOffset;
+            p_To.LastSenderTime = p_From.LastSenderTime;
+            p_To.UsesTimestampedBuffer = p_From.UsesTimestampedBuffer;
+            Array.Copy(p_From.PoseBuffer, p_To.PoseBuffer, PoseJitterBufferCapacity);
             p_To.HasPopupBaseline = p_From.HasPopupBaseline;
             p_To.LastFcMilestone = p_From.LastFcMilestone;
             p_To.LastPopupFailed = p_From.LastPopupFailed;
@@ -1869,12 +1924,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     l_Avatar.LeftTrail = AttachSaberOnly(
                         "LeftSaber", l_Avatar.LeftHand, l_Root.transform,
                         l_Avatar.LeftBladeMat, l_Avatar.LeftCollarMat, l_Avatar.LeftTrailMat, l_LeftColor,
-                        out l_Avatar.LeftSaberRoot, out l_Avatar.LeftBladeGroup);
+                        out l_Avatar.LeftSaberRoot, out l_Avatar.LeftBladeGroup, out l_Avatar.LeftSaberModel);
 
                     l_Avatar.RightTrail = AttachSaberOnly(
                         "RightSaber", l_Avatar.RightHand, l_Root.transform,
                         l_Avatar.RightBladeMat, l_Avatar.RightCollarMat, l_Avatar.RightTrailMat, l_RightColor,
-                        out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup);
+                        out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup, out l_Avatar.RightSaberModel);
+
+                    l_Avatar.BuiltWithRealSabers = l_Avatar.LeftSaberModel != null || l_Avatar.RightSaberModel != null;
 
                     l_Avatar.HeadRenderers = CollectHeadRenderers(l_Avatar.Head, l_Avatar.BeatVisual, null, null);
                 }
@@ -1931,12 +1988,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 l_Avatar.LeftTrail = AttachSaberOnly(
                     "LeftSaber", l_Avatar.LeftHand, l_Root.transform,
                     l_Avatar.LeftBladeMat, l_Avatar.LeftCollarMat, l_Avatar.LeftTrailMat, l_LeftColor,
-                    out l_Avatar.LeftSaberRoot, out l_Avatar.LeftBladeGroup);
+                    out l_Avatar.LeftSaberRoot, out l_Avatar.LeftBladeGroup, out l_Avatar.LeftSaberModel);
 
                 l_Avatar.RightTrail = AttachSaberOnly(
                     "RightSaber", l_Avatar.RightHand, l_Root.transform,
                     l_Avatar.RightBladeMat, l_Avatar.RightCollarMat, l_Avatar.RightTrailMat, l_RightColor,
-                    out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup);
+                    out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup, out l_Avatar.RightSaberModel);
+
+                l_Avatar.BuiltWithRealSabers = l_Avatar.LeftSaberModel != null || l_Avatar.RightSaberModel != null;
 
                 ApplyAvatarLightColor(l_Avatar, l_InitialLightColor);
             }
@@ -2073,40 +2132,46 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             Material p_TrailMat,
             Color p_SaberColor,
             out GameObject p_SaberRoot,
-            out GameObject p_BladeGroup)
+            out GameObject p_BladeGroup,
+            out SaberModelController p_RealSaberModel)
         {
             var l_Saber = new GameObject(p_Name);
             l_Saber.transform.SetParent(p_HandParent, false);
             p_SaberRoot = l_Saber;
-
-            // Dark metallic handle
-            var l_Handle = CreatePart("Handle", PrimitiveType.Cylinder, l_Saber.transform, m_HandleMaterial);
-            l_Handle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            l_Handle.transform.localPosition = new Vector3(0f, 0f, 0.05f);
-            l_Handle.transform.localScale = new Vector3(0.030f, 0.09f, 0.030f);
-
-            // Glowing accent collar ring tinted to player's saber color
-            var l_Collar = CreatePart("Collar", PrimitiveType.Cylinder, l_Saber.transform, p_CollarMat);
-            l_Collar.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            l_Collar.transform.localPosition = new Vector3(0f, 0f, 0.125f);
-            l_Collar.transform.localScale = new Vector3(0.036f, 0.012f, 0.036f);
+            p_RealSaberModel = null;
 
             p_BladeGroup = new GameObject("BladeGroup");
             p_BladeGroup.transform.SetParent(l_Saber.transform, false);
 
-            // Bright pure-white inner core
-            var l_Core = CreatePart("BladeCore", PrimitiveType.Cylinder, p_BladeGroup.transform, m_WhiteCoreMaterial);
-            l_Core.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            l_Core.transform.localPosition = new Vector3(0f, 0f, 0.58f);
-            l_Core.transform.localScale = new Vector3(0.020f, 0.448f, 0.020f);
+            bool l_UseReal = SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && SaberModelProvider.IsReady;
+            if (l_UseReal)
+                p_RealSaberModel = SaberModelProvider.CreateSaber(p_BladeGroup.transform, p_SaberColor);
 
-            // Additive glowing outer colored halo
-            var l_Halo = CreatePart("BladeHalo", PrimitiveType.Cylinder, p_BladeGroup.transform, p_BladeMat);
-            l_Halo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            l_Halo.transform.localPosition = new Vector3(0f, 0f, 0.58f);
-            l_Halo.transform.localScale = new Vector3(0.048f, 0.455f, 0.048f);
+            if (p_RealSaberModel == null)
+            {
+                // Fallback procedural saber: dark metallic handle + accent collar + glowing blade
+                var l_Handle = CreatePart("Handle", PrimitiveType.Cylinder, l_Saber.transform, m_HandleMaterial);
+                l_Handle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                l_Handle.transform.localPosition = new Vector3(0f, 0f, 0.05f);
+                l_Handle.transform.localScale = new Vector3(0.030f, 0.09f, 0.030f);
 
-            // Blade base & tip markers for 2-edge ribbon trail
+                var l_Collar = CreatePart("Collar", PrimitiveType.Cylinder, l_Saber.transform, p_CollarMat);
+                l_Collar.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                l_Collar.transform.localPosition = new Vector3(0f, 0f, 0.125f);
+                l_Collar.transform.localScale = new Vector3(0.036f, 0.012f, 0.036f);
+
+                var l_Core = CreatePart("BladeCore", PrimitiveType.Cylinder, p_BladeGroup.transform, m_WhiteCoreMaterial);
+                l_Core.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                l_Core.transform.localPosition = new Vector3(0f, 0f, 0.58f);
+                l_Core.transform.localScale = new Vector3(0.020f, 0.448f, 0.020f);
+
+                var l_Halo = CreatePart("BladeHalo", PrimitiveType.Cylinder, p_BladeGroup.transform, p_BladeMat);
+                l_Halo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                l_Halo.transform.localPosition = new Vector3(0f, 0f, 0.58f);
+                l_Halo.transform.localScale = new Vector3(0.048f, 0.455f, 0.048f);
+            }
+
+            // Blade base & tip markers for 2-edge ribbon trail (used by both native & procedural sabers)
             var l_BaseMarker = new GameObject("BladeBase");
             l_BaseMarker.transform.SetParent(p_BladeGroup.transform, false);
             l_BaseMarker.transform.localPosition = new Vector3(0f, 0f, 0.13f);
@@ -2466,6 +2531,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     l_Avatar.AppliedLeftColor = l_LeftColor;
                     SetBladeMatColor(l_Avatar.LeftBladeMat, l_LeftColor);
                     SetMatColor(l_Avatar.LeftCollarMat, new Color(l_LeftColor.r * 1.25f, l_LeftColor.g * 1.25f, l_LeftColor.b * 1.25f, 1f));
+                    if (l_Avatar.LeftSaberModel != null)
+                        SaberModelProvider.ApplyColor(l_Avatar.LeftSaberModel, l_LeftColor);
                     l_Avatar.LeftTrail?.SetColor(l_LeftColor);
                 }
 
@@ -2474,6 +2541,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     l_Avatar.AppliedRightColor = l_RightColor;
                     SetBladeMatColor(l_Avatar.RightBladeMat, l_RightColor);
                     SetMatColor(l_Avatar.RightCollarMat, new Color(l_RightColor.r * 1.25f, l_RightColor.g * 1.25f, l_RightColor.b * 1.25f, 1f));
+                    if (l_Avatar.RightSaberModel != null)
+                        SaberModelProvider.ApplyColor(l_Avatar.RightSaberModel, l_RightColor);
                     l_Avatar.RightTrail?.SetColor(l_RightColor);
                 }
 
@@ -2923,9 +2992,70 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_RR = Quaternion.Normalize(l_RR);
 
             float l_Now = Time.realtimeSinceStartup;
+            bool l_HasSenderTimestamp = p_Pose.t > 0.001f && !float.IsNaN(p_Pose.t) && !float.IsInfinity(p_Pose.t);
+            float l_PrevSenderTime = l_Avatar.LastSenderTime;
+
+            if (l_HasSenderTimestamp)
+            {
+                // Drop out-of-order late UDP packets while still handling peer restarts (jump back >= 2s)
+                if (l_Avatar.UsesTimestampedBuffer && l_Avatar.PoseBufferCount > 0)
+                {
+                    float l_DeltaSender = p_Pose.t - l_Avatar.LastSenderTime;
+                    if (l_DeltaSender <= 0f)
+                    {
+                        if (l_DeltaSender > -2.0f)
+                            return;
+
+                        // Peer restarted game clock -> reset jitter buffer cleanly
+                        l_Avatar.PoseBufferHead = 0;
+                        l_Avatar.PoseBufferCount = 0;
+                        l_Avatar.HasClockOffset = false;
+                    }
+                }
+
+                float l_RawOffset = l_Now - p_Pose.t;
+                if (!l_Avatar.HasClockOffset || Mathf.Abs(l_RawOffset - l_Avatar.ClockOffset) > ClockOffsetHardResyncThreshold)
+                {
+                    l_Avatar.ClockOffset = l_RawOffset;
+                    l_Avatar.HasClockOffset = true;
+                }
+                else
+                {
+                    l_Avatar.ClockOffset += (l_RawOffset - l_Avatar.ClockOffset) * ClockOffsetSlewRate;
+                }
+
+                l_Avatar.PoseBuffer[l_Avatar.PoseBufferHead] = new RemoteAvatar.PoseSample
+                {
+                    SenderTime = p_Pose.t,
+                    LocalRxTime = l_Now,
+                    HeadPos = l_HP,
+                    HeadRot = l_HR,
+                    LeftPos = l_LP,
+                    LeftRot = l_LR,
+                    RightPos = l_RP,
+                    RightRot = l_RR
+                };
+                l_Avatar.PoseBufferHead = (l_Avatar.PoseBufferHead + 1) % PoseJitterBufferCapacity;
+                if (l_Avatar.PoseBufferCount < PoseJitterBufferCapacity)
+                    l_Avatar.PoseBufferCount++;
+
+                l_Avatar.LastSenderTime = p_Pose.t;
+                l_Avatar.UsesTimestampedBuffer = true;
+            }
+            else if (l_Avatar.UsesTimestampedBuffer)
+            {
+                l_Avatar.UsesTimestampedBuffer = false;
+                l_Avatar.PoseBufferHead = 0;
+                l_Avatar.PoseBufferCount = 0;
+                l_Avatar.HasClockOffset = false;
+            }
+
             if (l_Avatar.HasPose)
             {
-                float l_PacketDt = l_Now - l_Avatar.LastPoseRxTime;
+                float l_PacketDt = (l_HasSenderTimestamp && l_PrevSenderTime > 0f && p_Pose.t > l_PrevSenderTime)
+                    ? (p_Pose.t - l_PrevSenderTime)
+                    : (l_Now - l_Avatar.LastPoseRxTime);
+
                 if (l_PacketDt >= 0.005f && l_PacketDt <= 0.25f)
                 {
                     float l_InvDt = 1f / l_PacketDt;
@@ -3017,9 +3147,82 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 l_RP = p_Avatar.TargetRightPos;
                 l_RR = p_Avatar.TargetRightRot;
             }
+            else if (p_Avatar.UsesTimestampedBuffer && p_Avatar.HasClockOffset && p_Avatar.PoseBufferCount >= 2)
+            {
+                // Timestamped jitter-buffer playback (~85ms delay absorbs Steam P2P UDP jitter & single dropped packets)
+                float l_RenderSenderTime = (p_Now - p_Avatar.ClockOffset) - PoseJitterBufferDelay;
+                int l_Count = p_Avatar.PoseBufferCount;
+                int l_OldestIdx = (p_Avatar.PoseBufferHead - l_Count + PoseJitterBufferCapacity) % PoseJitterBufferCapacity;
+                int l_NewestIdx = (p_Avatar.PoseBufferHead - 1 + PoseJitterBufferCapacity) % PoseJitterBufferCapacity;
+
+                ref var l_Oldest = ref p_Avatar.PoseBuffer[l_OldestIdx];
+                ref var l_Newest = ref p_Avatar.PoseBuffer[l_NewestIdx];
+
+                Vector3 l_SampleHP, l_SampleLP, l_SampleRP;
+                Quaternion l_SampleHR, l_SampleLR, l_SampleRR;
+
+                if (l_RenderSenderTime <= l_Oldest.SenderTime)
+                {
+                    l_SampleHP = l_Oldest.HeadPos;  l_SampleHR = l_Oldest.HeadRot;
+                    l_SampleLP = l_Oldest.LeftPos;  l_SampleLR = l_Oldest.LeftRot;
+                    l_SampleRP = l_Oldest.RightPos; l_SampleRR = l_Oldest.RightRot;
+                }
+                else if (l_RenderSenderTime >= l_Newest.SenderTime)
+                {
+                    // Brief packet gap: softly extrapolate up to MaxVelocityLeadSeconds, decaying smoothly to zero
+                    float l_Overrun = l_RenderSenderTime - l_Newest.SenderTime;
+                    float l_Lead = Mathf.Min(l_Overrun, MaxVelocityLeadSeconds)
+                        * (1f - Mathf.Clamp01(l_Overrun / (VelocityLeadDecaySeconds + 0.04f)));
+
+                    l_SampleHP = l_Newest.HeadPos + Vector3.ClampMagnitude(p_Avatar.HeadVel * l_Lead, MaxHeadLeadOffset);
+                    l_SampleLP = l_Newest.LeftPos + Vector3.ClampMagnitude(p_Avatar.LeftVel * l_Lead, MaxHandLeadOffset);
+                    l_SampleRP = l_Newest.RightPos + Vector3.ClampMagnitude(p_Avatar.RightVel * l_Lead, MaxHandLeadOffset);
+
+                    l_SampleHR = PredictRotation(l_Newest.HeadRot, p_Avatar.HeadAngAxis, p_Avatar.HeadAngSpeedDeg, l_Lead);
+                    l_SampleLR = PredictRotation(l_Newest.LeftRot, p_Avatar.LeftAngAxis, p_Avatar.LeftAngSpeedDeg, l_Lead);
+                    l_SampleRR = PredictRotation(l_Newest.RightRot, p_Avatar.RightAngAxis, p_Avatar.RightAngSpeedDeg, l_Lead);
+                }
+                else
+                {
+                    // Find bracketing pair (A.SenderTime <= l_RenderSenderTime <= B.SenderTime)
+                    int l_IdxA = l_OldestIdx;
+                    int l_IdxB = l_NewestIdx;
+                    for (int l_I = 0; l_I < l_Count - 1; ++l_I)
+                    {
+                        int l_Cur = (l_OldestIdx + l_I) % PoseJitterBufferCapacity;
+                        int l_Nxt = (l_Cur + 1) % PoseJitterBufferCapacity;
+                        if (p_Avatar.PoseBuffer[l_Nxt].SenderTime >= l_RenderSenderTime)
+                        {
+                            l_IdxA = l_Cur;
+                            l_IdxB = l_Nxt;
+                            break;
+                        }
+                    }
+
+                    ref var l_A = ref p_Avatar.PoseBuffer[l_IdxA];
+                    ref var l_B = ref p_Avatar.PoseBuffer[l_IdxB];
+                    float l_Span = l_B.SenderTime - l_A.SenderTime;
+                    float l_T = l_Span > 0.0001f ? Mathf.Clamp01((l_RenderSenderTime - l_A.SenderTime) / l_Span) : 1f;
+
+                    l_SampleHP = Vector3.Lerp(l_A.HeadPos, l_B.HeadPos, l_T);
+                    l_SampleHR = Quaternion.Slerp(l_A.HeadRot, l_B.HeadRot, l_T);
+                    l_SampleLP = Vector3.Lerp(l_A.LeftPos, l_B.LeftPos, l_T);
+                    l_SampleLR = Quaternion.Slerp(l_A.LeftRot, l_B.LeftRot, l_T);
+                    l_SampleRP = Vector3.Lerp(l_A.RightPos, l_B.RightPos, l_T);
+                    l_SampleRR = Quaternion.Slerp(l_A.RightRot, l_B.RightRot, l_T);
+                }
+
+                float l_Alpha = 1f - Mathf.Exp(-PoseJitterSmoothRate * p_Dt);
+                l_HP = Vector3.Lerp(p_Avatar.Head.localPosition, l_SampleHP, l_Alpha);
+                l_HR = Quaternion.Slerp(p_Avatar.Head.localRotation, l_SampleHR, l_Alpha);
+                l_LP = Vector3.Lerp(p_Avatar.LeftHand.localPosition, l_SampleLP, l_Alpha);
+                l_LR = Quaternion.Slerp(p_Avatar.LeftHand.localRotation, l_SampleLR, l_Alpha);
+                l_RP = Vector3.Lerp(p_Avatar.RightHand.localPosition, l_SampleRP, l_Alpha);
+                l_RR = Quaternion.Slerp(p_Avatar.RightHand.localRotation, l_SampleRR, l_Alpha);
+            }
             else
             {
-                // Clamped 25ms velocity lead decaying smoothly to 0 if no new packet arrives within 60ms
+                // Legacy 85B peer or first sample: clamped 25ms velocity lead + exponential smoothing
                 float l_Age = Mathf.Max(0f, p_Now - p_Avatar.LastPoseRxTime);
                 float l_Lead = MaxVelocityLeadSeconds * (1f - Mathf.Clamp01(l_Age / VelocityLeadDecaySeconds));
 
@@ -3163,6 +3366,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_SendPoseScratch.lrx = p_LR.x; m_SendPoseScratch.lry = p_LR.y; m_SendPoseScratch.lrz = p_LR.z; m_SendPoseScratch.lrw = p_LR.w;
             m_SendPoseScratch.rx = p_RP.x; m_SendPoseScratch.ry = p_RP.y; m_SendPoseScratch.rz = p_RP.z;
             m_SendPoseScratch.rrx = p_RR.x; m_SendPoseScratch.rry = p_RR.y; m_SendPoseScratch.rrz = p_RR.z; m_SendPoseScratch.rrw = p_RR.w;
+            m_SendPoseScratch.t = Time.realtimeSinceStartup;
             m_LobbyManager.SendAvatarPose(m_SendPoseScratch);
         }
 

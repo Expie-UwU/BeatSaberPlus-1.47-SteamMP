@@ -99,6 +99,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private const string KeyCharacteristic = "bsp_char";
         private const string KeyDifficulty = "bsp_diff";
         private const string KeyFreeDifficulty = "bsp_free_diff";
+        private const string KeyFreeModifiers = "bsp_free_mods";
         private const string KeyRequirements = "bsp_reqs";
         private const string KeyReady = "bsp_ready";
         private const string KeyHasSong = "bsp_has_song";
@@ -203,7 +204,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         internal bool LocalHasSong { get; private set; } = true;
         internal bool LocalInGame { get; private set; }
         internal bool FreeDifficulty { get; private set; }
+        internal bool FreeModifiers { get; private set; }
         internal int LocalDifficulty { get; private set; } = -1;
+        internal RoomModifiers LocalModifiers { get; private set; } = new RoomModifiers();
         internal long CurrentMatchId { get; private set; }
         internal string ActiveMatchSongName { get; private set; } = string.Empty;
         internal bool SkipAudioBarrierForCurrentMatch { get; private set; }
@@ -254,7 +257,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (!m_SongsLoadedSubscribed)
             {
                 m_SongsLoadedSubscribed = true;
-                CP_SDK_BS.Game.Levels.OnSongsLoaded += OnSongsLoadedHandler;
+                Game.SongsLoadedBridge.OnSongsLoaded += OnSongsLoadedHandler;
             }
 
             if (!m_UpdateSubscribed)
@@ -402,7 +405,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (m_SongsLoadedSubscribed)
             {
                 m_SongsLoadedSubscribed = false;
-                CP_SDK_BS.Game.Levels.OnSongsLoaded -= OnSongsLoadedHandler;
+                Game.SongsLoadedBridge.OnSongsLoaded -= OnSongsLoadedHandler;
             }
 
             if (m_UpdateSubscribed)
@@ -967,7 +970,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             LocalHasSong = true;
             LocalInGame = false;
             FreeDifficulty = false;
+            FreeModifiers = false;
             LocalDifficulty = -1;
+            LocalModifiers = new RoomModifiers();
             CurrentMatchId = 0;
             ActiveMatchSongName = string.Empty;
             SkipAudioBarrierForCurrentMatch = false;
@@ -1254,6 +1259,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                         CP_SDK_BS.Game.Levels.ReloadSongs(false, () =>
                         {
+                            Game.SongsLoadedBridge.NotifySongsLoaded();
                             CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
                             {
                                 if (l_Token.IsCancellationRequested)
@@ -1438,12 +1444,73 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
                 Difficulty = SelectedSong.Difficulty,
                 FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
                 Requirements = CurrentSongRequirements.ToArray(),
                 Modifiers = Modifiers.Clone()
             }, true);
 
             StatusMessage = FreeDifficulty ? "Free Difficulty: ON (pick your own)" : "Free Difficulty: OFF (host difficulty)";
             OnStateChanged?.Invoke();
+        }
+
+        public void SetFreeModifiers(bool p_Enabled)
+        {
+            if (!IsInLobby || !IsHost || !SteamAPI.IsSteamRunning())
+                return;
+
+            if (FreeModifiers == p_Enabled)
+                return;
+
+            if (IsCountingDown)
+                CancelMatchCountdown("Cancelled (lobby changed)");
+
+            FreeModifiers = p_Enabled;
+            if (p_Enabled)
+                LocalModifiers = (Modifiers ?? new RoomModifiers()).Clone();
+
+            try
+            {
+                SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeModifiers, p_Enabled ? "1" : "0");
+            }
+            catch { }
+
+            Transport?.SendToAll(EPacketType.SongSelect, new SongSelectPacket
+            {
+                LevelId = SelectedSong.LevelId,
+                SongName = SelectedSong.SongName,
+                CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
+                Difficulty = SelectedSong.Difficulty,
+                FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
+                Requirements = CurrentSongRequirements.ToArray(),
+                Modifiers = Modifiers.Clone()
+            }, true);
+
+            StatusMessage = FreeModifiers ? "Free Modifiers: ON (pick your own)" : "Free Modifiers: OFF (host modifiers)";
+            OnStateChanged?.Invoke();
+        }
+
+        public void SetLocalModifiers(RoomModifiers p_Modifiers)
+        {
+            if (!IsInLobby || p_Modifiers == null)
+                return;
+
+            var l_Next = p_Modifiers.Clone();
+            // Song speed always stays synced to the room so everyone plays at the same tempo
+            l_Next.SongSpeed = Modifiers?.SongSpeed ?? 0;
+            LocalModifiers = l_Next;
+            OnStateChanged?.Invoke();
+        }
+
+        public RoomModifiers GetEffectiveLocalModifiers(RoomModifiers p_RoomFallback = null)
+        {
+            var l_Room = p_RoomFallback ?? Modifiers ?? new RoomModifiers();
+            if (!FreeModifiers)
+                return l_Room.Clone();
+
+            var l_Eff = (LocalModifiers ?? new RoomModifiers()).Clone();
+            l_Eff.SongSpeed = l_Room.SongSpeed;
+            return l_Eff;
         }
 
         public void SetLocalDifficulty(int p_Difficulty)
@@ -1835,6 +1902,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CancelMatchCountdown("Cancelled (lobby changed)");
 
             Modifiers = p_Modifiers.Clone();
+            if (LocalModifiers != null)
+                LocalModifiers.SongSpeed = Modifiers.SongSpeed;
+
             try
             {
                 SteamMatchmaking.SetLobbyData(LobbyId, KeyModifiers, JsonConvert.SerializeObject(Modifiers));
@@ -1848,6 +1918,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
                 Difficulty = SelectedSong.Difficulty,
                 FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
                 Requirements = CurrentSongRequirements.ToArray(),
                 Modifiers = Modifiers.Clone()
             });
@@ -1861,12 +1932,40 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 return;
 
             string l_NewLevelId = p_LevelId ?? string.Empty;
+            string l_SongName = p_SongName ?? "Unknown";
+            string l_CharName = p_CharacteristicSerializedName ?? "Standard";
+
+            // Non-host suggestions go ONLY to the lobby owner so other clients never apply an unapproved song
+            // or cancel an active map download when the host has AllowClientSongSelect disabled.
+            if (!IsHost)
+            {
+                var l_Owner = SteamMatchmaking.GetLobbyOwner(LobbyId);
+                if (l_Owner != CSteamID.Nil)
+                {
+                    Transport?.SendTo(l_Owner, EPacketType.SongSelect, new SongSelectPacket
+                    {
+                        LevelId = l_NewLevelId,
+                        SongName = l_SongName,
+                        CharacteristicSerializedName = l_CharName,
+                        Difficulty = p_Difficulty,
+                        FreeDifficulty = FreeDifficulty,
+                        FreeModifiers = FreeModifiers,
+                        Requirements = Array.Empty<string>(),
+                        Modifiers = null
+                    }, true);
+                }
+
+                StatusMessage = $"Suggested: {l_SongName}";
+                OnStateChanged?.Invoke();
+                return;
+            }
+
             bool l_LevelChanged = !string.Equals(SelectedSong?.LevelId ?? string.Empty, l_NewLevelId, StringComparison.OrdinalIgnoreCase);
 
             if (l_LevelChanged)
                 CancelActiveDownload("Cancelled (song changed)");
 
-            if (IsCountingDown && IsHost)
+            if (IsCountingDown)
                 CancelMatchCountdown("Cancelled (lobby changed)");
 
             m_HostDeclaredRequirements = Array.Empty<string>();
@@ -1874,8 +1973,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             SelectedSong = new SelectedSongInfo
             {
                 LevelId = l_NewLevelId,
-                SongName = p_SongName ?? "Unknown",
-                CharacteristicSerializedName = p_CharacteristicSerializedName ?? "Standard",
+                SongName = l_SongName,
+                CharacteristicSerializedName = l_CharName,
                 Difficulty = p_Difficulty
             };
 
@@ -1885,18 +1984,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             m_LastCheckedLevelId = null;
             UpdateLocalHasSong(true);
 
-            if (IsHost)
-            {
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyLevelId, SelectedSong.LevelId);
-                SteamMatchmaking.SetLobbyData(LobbyId, KeySongName, SelectedSong.SongName);
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyCharacteristic, SelectedSong.CharacteristicSerializedName);
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyDifficulty, SelectedSong.Difficulty.ToString());
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, FreeDifficulty ? "1" : "0");
-                SteamMatchmaking.SetLobbyData(LobbyId, KeyRequirements, CurrentSongRequirements.Count > 0
-                    ? JsonConvert.SerializeObject(CurrentSongRequirements)
-                    : string.Empty);
-                PublishHostDiscoveryMetadata();
-            }
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyLevelId, SelectedSong.LevelId);
+            SteamMatchmaking.SetLobbyData(LobbyId, KeySongName, SelectedSong.SongName);
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyCharacteristic, SelectedSong.CharacteristicSerializedName);
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyDifficulty, SelectedSong.Difficulty.ToString());
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, FreeDifficulty ? "1" : "0");
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeModifiers, FreeModifiers ? "1" : "0");
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyRequirements, CurrentSongRequirements.Count > 0
+                ? JsonConvert.SerializeObject(CurrentSongRequirements)
+                : string.Empty);
+            PublishHostDiscoveryMetadata();
 
             Transport?.SendToAll(EPacketType.SongSelect, new SongSelectPacket
             {
@@ -1905,12 +2002,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
                 Difficulty = SelectedSong.Difficulty,
                 FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
                 Requirements = CurrentSongRequirements.ToArray(),
-                Modifiers = IsHost ? Modifiers.Clone() : null
+                Modifiers = Modifiers.Clone()
             });
 
             UpdateRichPresence();
-            StatusMessage = IsHost ? $"Selected: {SelectedSong.SongName}" : $"Suggested: {SelectedSong.SongName}";
+            StatusMessage = $"Selected: {SelectedSong.SongName}";
             OnStateChanged?.Invoke();
         }
 
@@ -2150,6 +2248,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
                 Difficulty = SelectedSong.Difficulty,
                 FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
                 StartTimestampUtcMs = l_MatchId,
                 Modifiers = Modifiers.Clone()
             };
@@ -2334,6 +2433,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 CharacteristicSerializedName = l_CharName,
                 Difficulty = l_Diff,
                 FreeDifficulty = FreeDifficulty,
+                FreeModifiers = FreeModifiers,
                 StartTimestampUtcMs = l_MatchId,
                 Modifiers = Modifiers.Clone(),
                 SkipBarrier = true
@@ -2741,15 +2841,21 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                             var l_Owner = SteamMatchmaking.GetLobbyOwner(LobbyId);
                             bool l_FromHost = p_Sender == l_Owner;
+
+                            // Non-host clients only accept authoritative SongSelect packets from the lobby owner.
+                            if (!IsHost && !l_FromHost)
+                                break;
+
                             if (!l_FromHost && IsHost && !SMConfig.Instance.AllowClientSongSelect)
                             {
-                                Transport?.SendToAll(EPacketType.SongSelect, new SongSelectPacket
+                                Transport?.SendTo(p_Sender, EPacketType.SongSelect, new SongSelectPacket
                                 {
                                     LevelId = SelectedSong?.LevelId ?? string.Empty,
                                     SongName = SelectedSong?.SongName ?? "No song selected",
                                     CharacteristicSerializedName = SelectedSong?.CharacteristicSerializedName ?? "Standard",
                                     Difficulty = SelectedSong?.Difficulty ?? (int)BeatmapDifficulty.Normal,
                                     FreeDifficulty = FreeDifficulty,
+                                    FreeModifiers = FreeModifiers,
                                     Requirements = CurrentSongRequirements.ToArray(),
                                     Modifiers = Modifiers?.Clone()
                                 }, true);
@@ -2774,8 +2880,15 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             if (!IsHost && l_FromHost)
                             {
                                 if (l_Pkt.Modifiers != null)
+                                {
                                     Modifiers = l_Pkt.Modifiers;
+                                    if (LocalModifiers != null)
+                                        LocalModifiers.SongSpeed = Modifiers.SongSpeed;
+                                }
                                 FreeDifficulty = l_Pkt.FreeDifficulty;
+                                if (!FreeModifiers && l_Pkt.FreeModifiers && Modifiers != null)
+                                    LocalModifiers = Modifiers.Clone();
+                                FreeModifiers = l_Pkt.FreeModifiers;
                             }
 
                             m_HostDeclaredRequirements = l_Pkt.Requirements ?? Array.Empty<string>();
@@ -2789,10 +2902,27 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                 SteamMatchmaking.SetLobbyData(LobbyId, KeyCharacteristic, SelectedSong.CharacteristicSerializedName);
                                 SteamMatchmaking.SetLobbyData(LobbyId, KeyDifficulty, SelectedSong.Difficulty.ToString());
                                 SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, FreeDifficulty ? "1" : "0");
+                                SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeModifiers, FreeModifiers ? "1" : "0");
                                 SteamMatchmaking.SetLobbyData(LobbyId, KeyRequirements, CurrentSongRequirements.Count > 0
                                     ? JsonConvert.SerializeObject(CurrentSongRequirements)
                                     : string.Empty);
                                 PublishHostDiscoveryMetadata();
+
+                                // Re-broadcast host-authoritative selection so all clients (including the suggester) apply it.
+                                if (!l_FromHost)
+                                {
+                                    Transport?.SendToAll(EPacketType.SongSelect, new SongSelectPacket
+                                    {
+                                        LevelId = SelectedSong.LevelId,
+                                        SongName = SelectedSong.SongName,
+                                        CharacteristicSerializedName = SelectedSong.CharacteristicSerializedName,
+                                        Difficulty = SelectedSong.Difficulty,
+                                        FreeDifficulty = FreeDifficulty,
+                                        FreeModifiers = FreeModifiers,
+                                        Requirements = CurrentSongRequirements.ToArray(),
+                                        Modifiers = Modifiers?.Clone()
+                                    }, true);
+                                }
                             }
 
                             UpdateRichPresence();
@@ -2823,8 +2953,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             if (!IsHost)
                             {
                                 if (l_Pkt.Modifiers != null)
+                                {
                                     Modifiers = l_Pkt.Modifiers.Clone();
+                                    if (LocalModifiers != null)
+                                        LocalModifiers.SongSpeed = Modifiers.SongSpeed;
+                                }
                                 FreeDifficulty = l_Pkt.FreeDifficulty;
+                                FreeModifiers = l_Pkt.FreeModifiers;
                             }
 
                             if (!IsHost || string.IsNullOrEmpty(SelectedSong.LevelId))
@@ -2909,7 +3044,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     case EPacketType.Countdown:
                         {
-                            if (!IsHost)
+                            if (!IsHost && p_Sender == SteamMatchmaking.GetLobbyOwner(LobbyId))
                             {
                                 var l_Pkt = JsonConvert.DeserializeObject<CountdownPacket>(p_Envelope.Payload);
                                 if (l_Pkt != null)
@@ -2957,7 +3092,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     case EPacketType.LaunchGo:
                         {
-                            if (!IsHost)
+                            if (!IsHost && p_Sender == SteamMatchmaking.GetLobbyOwner(LobbyId))
                             {
                                 var l_Pkt = JsonConvert.DeserializeObject<LaunchGoPacket>(p_Envelope.Payload);
                                 if (l_Pkt != null)
@@ -3003,7 +3138,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                     case EPacketType.AudioStartGo:
                         {
-                            if (!IsHost)
+                            if (!IsHost && p_Sender == SteamMatchmaking.GetLobbyOwner(LobbyId))
                             {
                                 var l_Pkt = JsonConvert.DeserializeObject<AudioStartGoPacket>(p_Envelope.Payload);
                                 if (l_Pkt != null)
@@ -3275,6 +3410,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             LocalReady = true;
             LocalDifficulty = -1;
             FreeDifficulty = false;
+            FreeModifiers = false;
+            LocalModifiers = new RoomModifiers();
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyReady, "1");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyInGame, "0");
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberDifficulty, "-1");
@@ -3282,6 +3419,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberModVersion, LocalModVersion);
             SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyMemberProtocol, LocalProtocolVersion.ToString());
             SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, "0");
+            SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeModifiers, "0");
             StatusMessage = "Lobby created! Invite a Steam friend.";
             RefreshMembers();
             PublishHostDiscoveryMetadata();
@@ -3442,6 +3580,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         if (l_Parsed != null)
                         {
                             Modifiers = l_Parsed;
+                            if (LocalModifiers != null)
+                                LocalModifiers.SongSpeed = Modifiers.SongSpeed;
                             l_Changed = true;
                         }
                     }
@@ -3457,6 +3597,16 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 {
                     FreeDifficulty = l_NewFreeDiff;
                     m_LastCheckedLevelId = null;
+                    l_Changed = true;
+                }
+
+                var l_FreeModsStr = SteamMatchmaking.GetLobbyData(LobbyId, KeyFreeModifiers);
+                bool l_NewFreeMods = l_FreeModsStr == "1";
+                if (FreeModifiers != l_NewFreeMods)
+                {
+                    if (!FreeModifiers && l_NewFreeMods && Modifiers != null)
+                        LocalModifiers = Modifiers.Clone();
+                    FreeModifiers = l_NewFreeMods;
                     l_Changed = true;
                 }
 
@@ -3712,6 +3862,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     SteamMatchmaking.SetLobbyData(LobbyId, KeyCountdown, string.Empty);
                     SteamMatchmaking.SetLobbyMemberData(LobbyId, KeyReady, "1");
                     SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeDifficulty, FreeDifficulty ? "1" : "0");
+                    SteamMatchmaking.SetLobbyData(LobbyId, KeyFreeModifiers, FreeModifiers ? "1" : "0");
 
                     if (!string.IsNullOrEmpty(SelectedSong.LevelId))
                     {

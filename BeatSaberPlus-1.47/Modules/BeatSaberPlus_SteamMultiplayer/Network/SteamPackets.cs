@@ -97,6 +97,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public string CharacteristicSerializedName { get; set; }
         public int Difficulty { get; set; }
         public bool FreeDifficulty { get; set; }
+        public bool FreeModifiers { get; set; }
         public RoomModifiers Modifiers { get; set; }
         public float CurrentSongTime { get; set; }
         public float SongLength { get; set; }
@@ -336,6 +337,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public string CharacteristicSerializedName { get; set; }
         public int Difficulty { get; set; }
         public bool FreeDifficulty { get; set; }
+        public bool FreeModifiers { get; set; }
         public string[] Requirements { get; set; }
         public RoomModifiers Modifiers { get; set; }
     }
@@ -347,6 +349,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public string CharacteristicSerializedName { get; set; }
         public int Difficulty { get; set; }
         public bool FreeDifficulty { get; set; }
+        public bool FreeModifiers { get; set; }
         public long StartTimestampUtcMs { get; set; }
         public RoomModifiers Modifiers { get; set; }
         public bool SkipBarrier { get; set; }
@@ -416,6 +419,11 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public float rry { get; set; }
         public float rrz { get; set; }
         public float rrw { get; set; }
+
+        /// <summary>
+        /// Sender monotonic timestamp in seconds (Time.realtimeSinceStartup). 0 when received from legacy 85B peers.
+        /// </summary>
+        public float t { get; set; }
     }
 
     internal static class BinaryPacketCodec
@@ -424,7 +432,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         public const byte TagScoreUpdate = 2;
         public const byte TagSongTimeSync = 3;
 
-        public const int AvatarPoseSize = 85;
+        public const int AvatarPoseLegacySize = 85;
+        public const int AvatarPoseSize = 89;
         public const int ScoreUpdateLegacySize = 19;
         public const int ScoreUpdateSize = 20;
         public const int SongTimeSyncSize = 9;
@@ -491,12 +500,13 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             WriteSingleLE(p_Buffer, 73, p_Pose.rry);
             WriteSingleLE(p_Buffer, 77, p_Pose.rrz);
             WriteSingleLE(p_Buffer, 81, p_Pose.rrw);
+            WriteSingleLE(p_Buffer, 85, p_Pose.t);
             return AvatarPoseSize;
         }
 
         public static bool TryReadAvatarPose(byte[] p_Data, int p_Length, AvatarPosePacket p_Target)
         {
-            if (p_Data == null || p_Target == null || p_Length < AvatarPoseSize || p_Data.Length < AvatarPoseSize || p_Data[0] != TagAvatarPose)
+            if (p_Data == null || p_Target == null || p_Length < AvatarPoseLegacySize || p_Data.Length < AvatarPoseLegacySize || p_Data[0] != TagAvatarPose)
                 return false;
 
             p_Target.hx  = ReadSingleLE(p_Data, 1);
@@ -522,6 +532,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             p_Target.rry = ReadSingleLE(p_Data, 73);
             p_Target.rrz = ReadSingleLE(p_Data, 77);
             p_Target.rrw = ReadSingleLE(p_Data, 81);
+            p_Target.t   = (p_Length >= AvatarPoseSize && p_Data.Length >= AvatarPoseSize)
+                ? ReadSingleLE(p_Data, 85)
+                : 0f;
             return true;
         }
 

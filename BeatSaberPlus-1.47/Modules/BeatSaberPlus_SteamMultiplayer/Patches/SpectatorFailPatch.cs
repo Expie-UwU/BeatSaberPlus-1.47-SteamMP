@@ -1,5 +1,9 @@
 using HarmonyLib;
+using System;
+using System.Linq;
 using System.Reflection;
+using UnityEngine;
+using UnityEngine.UI;
 
 namespace ChatPlexMod_SteamMultiplayer.Patches
 {
@@ -137,10 +141,205 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             => Game.GameplaySync.ActiveSpectator == null || !Game.GameplaySync.ActiveSpectator.IsSpectating;
     }
 
+    /// <summary>
+    /// Tracks non-blocking (no-desync) multiplayer pause state so Beat Saber's AudioTimeSyncController
+    /// keeps running while the pause UI is open and sabers are temporarily disabled.
+    /// </summary>
+    internal static class NonBlockingPauseState
+    {
+        internal static bool IsOpen { get; private set; }
+        private static bool s_DisabledSabersByUs;
+
+        internal static bool ShouldUseNonBlockingPause()
+        {
+            var l_MP = SteamMultiplayer.Instance;
+            if (l_MP?.LobbyManager == null || !l_MP.LobbyManager.IsInLobby)
+                return false;
+
+            if (SMConfig.Instance != null && !SMConfig.Instance.NonBlockingPause)
+                return false;
+
+            if (l_MP.GameplaySync != null && l_MP.GameplaySync.IsHoldingAudioBarrier)
+                return false;
+
+            return true;
+        }
+
+        internal static void Open(PauseMenuManager p_Menu)
+        {
+            IsOpen = true;
+            s_DisabledSabersByUs = false;
+
+            var l_MP = SteamMultiplayer.Instance;
+            bool l_Spectating = l_MP?.GameplaySync != null && l_MP.GameplaySync.IsSpectating;
+            if (!l_Spectating && l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby)
+                l_MP.LobbyManager.SetLocalPaused(true);
+
+            if (!l_Spectating)
+            {
+                try
+                {
+                    var l_SaberMgr = Resources.FindObjectsOfTypeAll<SaberManager>().FirstOrDefault();
+                    if (l_SaberMgr != null && l_SaberMgr.enabled)
+                    {
+                        l_SaberMgr.disableSabers = true;
+                        l_SaberMgr.RefreshSabers();
+                        s_DisabledSabersByUs = true;
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+
+        internal static void Close(PauseMenuManager p_Menu, bool p_ReturningToMenu)
+        {
+            IsOpen = false;
+
+            if (p_Menu != null)
+            {
+                p_Menu.enabled = false;
+                if (p_Menu._menuControllersParent != null)
+                    p_Menu._menuControllersParent.SetActive(false);
+                if (p_Menu._vrPointer != null)
+                    p_Menu._vrPointer.enabled = false;
+                p_Menu.gameObject.SetActive(false);
+            }
+
+            if (s_DisabledSabersByUs)
+            {
+                s_DisabledSabersByUs = false;
+                try
+                {
+                    var l_SaberMgr = Resources.FindObjectsOfTypeAll<SaberManager>().FirstOrDefault();
+                    if (l_SaberMgr != null)
+                    {
+                        l_SaberMgr.disableSabers = false;
+                        l_SaberMgr.RefreshSabers();
+                    }
+                }
+                catch (Exception) { }
+            }
+
+            if (!p_ReturningToMenu)
+            {
+                var l_MP = SteamMultiplayer.Instance;
+                bool l_Spectating = l_MP?.GameplaySync != null && l_MP.GameplaySync.IsSpectating;
+                if (!l_Spectating && l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby)
+                    l_MP.LobbyManager.SetLocalPaused(false);
+            }
+        }
+
+        internal static void Reset()
+        {
+            IsOpen = false;
+            s_DisabledSabersByUs = false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseController), nameof(PauseController.Pause))]
+    internal static class PPauseController_NonBlockingPause
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(
+            PauseController __instance,
+            ref PauseController.PauseState ____paused,
+            PauseMenuManager ____pauseMenuManager)
+        {
+            if (!NonBlockingPauseState.ShouldUseNonBlockingPause())
+                return true;
+
+            // Only intercept when gameplay is actually playing and Beat Saber allows pausing.
+            if (____paused != PauseController.PauseState.Playing || !__instance.canPause)
+                return false;
+
+            if (!NonBlockingPauseState.IsOpen && ____pauseMenuManager != null)
+            {
+                NonBlockingPauseState.Open(____pauseMenuManager);
+                ____pauseMenuManager.ShowMenu();
+            }
+
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseController), nameof(PauseController.Resume))]
+    internal static class PPauseController_NonBlockingResume
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(PauseMenuManager ____pauseMenuManager)
+        {
+            if (!NonBlockingPauseState.IsOpen)
+                return true;
+
+            NonBlockingPauseState.Close(____pauseMenuManager, p_ReturningToMenu: false);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseController), nameof(PauseController.TogglePause))]
+    internal static class PPauseController_NonBlockingTogglePause
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(PauseController __instance, PauseMenuManager ____pauseMenuManager)
+        {
+            if (!NonBlockingPauseState.ShouldUseNonBlockingPause())
+                return true;
+
+            if (NonBlockingPauseState.IsOpen)
+                NonBlockingPauseState.Close(____pauseMenuManager, p_ReturningToMenu: false);
+            else
+                __instance.Pause();
+
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.ShowMenu))]
     internal static class PPauseMenuManager_HideRestartInCoop
     {
         private static int s_HidRestartButtonInstanceId;
+
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(
+            PauseMenuManager __instance,
+            ref float ____disabledInteractionRemainingTime,
+            PauseAnimationController ____pauseAnimationController,
+            Transform ____pauseContainerTransform,
+            EnvironmentSpawnRotation ____environmentSpawnRotation,
+            Button ____backButton,
+            Button ____restartButton,
+            Button ____continueButton)
+        {
+            if (!NonBlockingPauseState.IsOpen)
+                return true;
+
+            __instance.gameObject.SetActive(true);
+            __instance.enabled = true;
+            if (__instance._menuControllersParent != null)
+                __instance._menuControllersParent.SetActive(true);
+            if (__instance._vrPointer != null)
+                __instance._vrPointer.enabled = true;
+
+            ____disabledInteractionRemainingTime = 0.2f;
+            ____pauseAnimationController?.StartEnterPauseAnimation();
+            if (____pauseContainerTransform != null && ____environmentSpawnRotation != null)
+                ____pauseContainerTransform.eulerAngles = new Vector3(0f, ____environmentSpawnRotation.targetRotation, 0f);
+
+            if (____backButton != null)
+            {
+                ____backButton.gameObject.SetActive(true);
+                ____backButton.interactable = true;
+            }
+            if (____restartButton != null)
+                ____restartButton.gameObject.SetActive(false);
+            if (____continueButton != null)
+            {
+                ____continueButton.gameObject.SetActive(true);
+                ____continueButton.interactable = true;
+            }
+
+            return false;
+        }
 
         private static void Postfix(PauseMenuManager __instance)
         {
@@ -162,6 +361,34 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
                 __instance._restartButton.gameObject.SetActive(true);
                 s_HidRestartButtonInstanceId = 0;
             }
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.ContinueButtonPressed))]
+    internal static class PPauseMenuManager_NonBlockingContinue
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(PauseMenuManager __instance)
+        {
+            if (!NonBlockingPauseState.IsOpen)
+                return true;
+
+            NonBlockingPauseState.Close(__instance, p_ReturningToMenu: false);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.MenuButtonPressed))]
+    internal static class PPauseMenuManager_NonBlockingMenu
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(PauseMenuManager __instance)
+        {
+            if (!NonBlockingPauseState.IsOpen)
+                return true;
+
+            NonBlockingPauseState.Close(__instance, p_ReturningToMenu: true);
+            return true;
         }
     }
 
