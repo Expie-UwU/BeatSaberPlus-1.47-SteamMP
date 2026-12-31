@@ -1,4 +1,5 @@
-﻿using Camera2.Managers;
+﻿using BeatSaberMarkupLanguage.Util;
+using Camera2.Managers;
 using Camera2.Middlewares;
 using Camera2.Utils;
 using HarmonyLib;
@@ -85,6 +86,10 @@ namespace Camera2 {
 					SDK.ReplaySources.Register(new ScoresaberUtil.SSReplaySource());
 				SteamMultiplayerUtil.Reflect();
 			});
+
+			MainMenuAwaiter.MainMenuInitializing += delegate {
+				UI.SpaghettiUI.Init();
+			};
 		}
 
 		[OnExit]

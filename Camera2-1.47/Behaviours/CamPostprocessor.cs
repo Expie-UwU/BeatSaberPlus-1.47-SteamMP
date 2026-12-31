@@ -24,7 +24,7 @@ namespace Camera2.Behaviours {
 			get => _transparencyThreshold;
 			set {
 				_transparencyThreshold = value;
-				settings?.cam?.previewImage?.UpdateMaterial();
+				settings?.cam?.previewImage?.UpdateViewMaterial();
 			}
 		}
 

@@ -3,14 +3,14 @@
 	"id": "Camera2",
 	"name": "Camera2",
 	"author": "Kinsi55",
-	"version": "0.6.119",
-	"description": "If Camera Plus is so good, why is there no Camera Plus 2?",
+	"version": "0.6.120",
+	"description": "If Camera Plus is so good, why is there no Camera Plus 2? (Beat Saber 1.47.0 Unity 6 URP fork)",
 	"gameVersion": "1.47.0",
 	"dependsOn": {
-		"BSIPA": "^4.3.5"
+		"BSIPA": "^4.3.5",
+		"BeatSaberMarkupLanguage": "^1.14.0"
 	},
 	"loadAfter": [
-		"ChatPlexSDK_BS",
 		"ScoreSaber",
 		"SongCore",
 		"SiraUtil",
@@ -20,5 +20,9 @@
 	],
 	"conflictsWith": {
 		"CameraPlus": ">=4.0.0"
+	},
+	"links": {
+		"project-home": "https://github.com/Expie-UwU/CS_BeatSaber_Camera2",
+		"project-source": "https://github.com/Expie-UwU/CS_BeatSaber_Camera2"
 	}
 }

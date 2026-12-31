@@ -74,7 +74,7 @@ namespace Camera2.Behaviours {
 			this.cam = cam;
 
 			texture = cam.renderTexture;
-			UpdateMaterial();
+			UpdateViewMaterial();
 
 			rekt.anchorMin = cam.settings.viewRect.MinAnchor();
 			rekt.anchorMax = cam.settings.viewRect.MaxAnchor();
@@ -83,7 +83,7 @@ namespace Camera2.Behaviours {
 			gameObject.name = cam.name;
 		}
 
-		internal void UpdateMaterial() {
+		internal void UpdateViewMaterial() {
 			// Beat Saber URP writes bloom intensity into the color buffer's alpha channel (often ~0.0-0.3).
 			// Default RawImage uses UI/Default (SrcAlpha OneMinusSrcAlpha) over black, darkening the desktop view.
 			// Use an opaque _MainTex shader whenever transparencyThreshold <= 0 so alpha is ignored completely.

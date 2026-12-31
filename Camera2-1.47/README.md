@@ -1,4 +1,13 @@
-# Camera2
+# Camera2 (Beat Saber 1.47.0 / Unity 6 URP Fork)
+
+> **Beat Saber 1.47.0 (Unity 6 / URP) community fork** of [Camera2](https://github.com/kinsi55/CS_BeatSaber_Camera2) by **Kinsi55** (MIT License).
+>
+> **What's updated for Beat Saber 1.47.0:**
+> - **Unity 6 URP / RenderGraph compatibility**: `UniversalAdditionalCameraData` setup, URP post-processing & depth/bloom toggles, safe shader/RenderTexture sizing, and `SmoothCameraController` initialization fixes.
+> - **URP desktop brightness fix**: uses an opaque `_MainTex` viewport material (`Unlit/Texture` / `Hidden/BlitCopy`) when `transparencyThreshold <= 0`, preventing URP bloom alpha values from darkening the desktop view.
+> - **Opaque/transparent walls fix**: keeps `_obstacleCore` on Layer 17 (`ScreenDisplacement`) for Beat Saber 1.47.0 URP.
+> - **BeatMods / BSML 1.14.0 ready**: standalone BSML UI with zero `ChatPlexSDK_BS` dependency (`BSIPA ^4.3.5`, `BeatSaberMarkupLanguage ^1.14.0`).
+> - **Optional reflection bridges**: supports `SongCore` modded-map wall detection and optional `SteamMP_Multiplayer` spectator/avatar cameras without hard dependencies.
 
 [Camera Plus](https://github.com/Snow1226/CameraPlus) rewritten from scratch with focus on a cleaner, more optimized code base
 
