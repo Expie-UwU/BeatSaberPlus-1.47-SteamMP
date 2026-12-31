@@ -3,7 +3,7 @@ using IPA;
 namespace BeatSaberPlus_SteamMultiplayer
 {
     /// <summary>
-    /// BSIPA entry point for BeatSaberPlus_SteamMultiplayer.
+    /// Standalone BSIPA entry point for SteamMP_Multiplayer (no ChatPlexSDK dependency).
     /// </summary>
     [Plugin(RuntimeOptions.SingleStartInit)]
     public class Plugin
@@ -11,13 +11,23 @@ namespace BeatSaberPlus_SteamMultiplayer
         [Init]
         public Plugin(IPA.Logging.Logger p_Logger)
         {
-            ChatPlexMod_SteamMultiplayer.Logger.Instance = new CP_SDK.Logging.IPALogger(p_Logger);
+            ChatPlexMod_SteamMultiplayer.Logger.Instance = new ChatPlexMod_SteamMultiplayer.ModLogger(p_Logger);
         }
 
-        [OnEnable]
-        public void OnEnable() { }
+        [OnStart]
+        public void OnStart()
+        {
+            ChatPlexMod_SteamMultiplayer.Core.MainThreadDispatcher.EnsureInitialized();
+            ChatPlexMod_SteamMultiplayer.Core.GameLifecycle.Initialize();
+            ChatPlexMod_SteamMultiplayer.SteamMultiplayer.EnsureStarted();
+        }
 
-        [OnDisable]
-        public void OnDisable() { }
+        [OnExit]
+        public void OnExit()
+        {
+            ChatPlexMod_SteamMultiplayer.SteamMultiplayer.EnsureStopped();
+            ChatPlexMod_SteamMultiplayer.Core.GameLifecycle.Shutdown();
+            ChatPlexMod_SteamMultiplayer.Core.MainThreadDispatcher.Shutdown();
+        }
     }
 }

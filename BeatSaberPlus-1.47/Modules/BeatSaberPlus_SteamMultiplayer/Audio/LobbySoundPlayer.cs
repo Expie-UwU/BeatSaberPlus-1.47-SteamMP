@@ -39,7 +39,7 @@ namespace ChatPlexMod_SteamMultiplayer.Audio
         /// </summary>
         internal static void Play(ESoundCue p_Cue, int p_CountdownSecond = 0)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => PlayOnMainThread(p_Cue, p_CountdownSecond));
+            Core.MainThreadDispatcher.Enqueue(() => PlayOnMainThread(p_Cue, p_CountdownSecond));
         }
 
         /// <summary>

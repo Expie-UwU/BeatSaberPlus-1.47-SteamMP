@@ -138,7 +138,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             }
             else
             {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => SteamMultiplayer.Instance?.PresentLobby());
+                Core.MainThreadDispatcher.Enqueue(() => SteamMultiplayer.Instance?.PresentLobby());
             }
 
             return false;
@@ -234,7 +234,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
                     );
                 }
 
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                Core.MainThreadDispatcher.Enqueue(() =>
                 {
                     SoloPickerHelper.StopSongPreview();
                     SoloPickerHelper.RestoreDetailViewActionButton();

@@ -34,7 +34,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
 
             // Only perform additive scene load while safely in the Menu scene and gameplay scenes are not already active.
-            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            if (Core.GameLifecycle.ActiveScene != Core.GameScene.Menu)
                 return;
 
             if (IsSceneLoaded(GameCoreSceneName) || IsSceneLoaded(StandardGameplaySceneName))
@@ -150,7 +150,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 UnityEngine.Object.DontDestroyOnLoad(l_Clone.gameObject);
                 s_Template = l_Clone;
                 Logger.Instance?.Info("[SaberModelProvider] Captured native BasicSaberModel template");
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => OnTemplateReady?.Invoke());
+                Core.MainThreadDispatcher.Enqueue(() => OnTemplateReady?.Invoke());
                 return true;
             }
             catch (Exception l_Ex)
@@ -272,7 +272,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             s_LoadInFlight = false;
 
             // Never unload gameplay scenes if the user transitioned into gameplay while loading.
-            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Menu)
+            if (Core.GameLifecycle.ActiveScene != Core.GameScene.Menu)
                 return;
 
             try

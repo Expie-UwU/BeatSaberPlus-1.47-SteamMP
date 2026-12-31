@@ -1,4 +1,5 @@
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,7 +13,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// <summary>
     /// Left-panel modifiers selector using a fixed 3x5 GridLayoutGroup and original Beat Saber icons.
     /// </summary>
-    internal sealed class LobbyModifiersView : CP_SDK.UI.ViewController<LobbyModifiersView>
+    internal sealed class LobbyModifiersView : SteamMPViewController
     {
         private static readonly Color s_ActivePosBg = new Color(0.08f, 0.52f, 0.34f, 1.0f);
         private static readonly Color s_ActiveNegBg = new Color(0.68f, 0.40f, 0.08f, 1.0f);
@@ -20,32 +21,32 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private static readonly Color s_InactiveBg  = new Color(0.16f, 0.19f, 0.26f, 0.92f);
 
         private LeftPanelTabsStrip m_Tabs;
-        private XUIText m_ScoreInfoText;
-        private XUIText m_HintText;
+        private UIText m_ScoreInfoText;
+        private UIText m_HintText;
 
-        private XUISecondaryButton m_NoFailBtn;
-        private XUISecondaryButton m_OneLifeBtn;
-        private XUISecondaryButton m_FourLivesBtn;
+        private UISecondaryButton m_NoFailBtn;
+        private UISecondaryButton m_OneLifeBtn;
+        private UISecondaryButton m_FourLivesBtn;
 
-        private XUISecondaryButton m_NoBombsBtn;
-        private XUISecondaryButton m_NoWallsBtn;
-        private XUISecondaryButton m_NoArrowsBtn;
+        private UISecondaryButton m_NoBombsBtn;
+        private UISecondaryButton m_NoWallsBtn;
+        private UISecondaryButton m_NoArrowsBtn;
 
-        private XUISecondaryButton m_GhostBtn;
-        private XUISecondaryButton m_DisappearBtn;
-        private XUISecondaryButton m_SmallNotesBtn;
+        private UISecondaryButton m_GhostBtn;
+        private UISecondaryButton m_DisappearBtn;
+        private UISecondaryButton m_SmallNotesBtn;
 
-        private XUISecondaryButton m_ProModeBtn;
-        private XUISecondaryButton m_StrictAnglesBtn;
-        private XUISecondaryButton m_ZenModeBtn;
+        private UISecondaryButton m_ProModeBtn;
+        private UISecondaryButton m_StrictAnglesBtn;
+        private UISecondaryButton m_ZenModeBtn;
 
-        private XUISecondaryButton m_SlowerBtn;
-        private XUISecondaryButton m_FasterBtn;
-        private XUISecondaryButton m_SuperFastBtn;
+        private UISecondaryButton m_SlowerBtn;
+        private UISecondaryButton m_FasterBtn;
+        private UISecondaryButton m_SuperFastBtn;
 
-        private XUISecondaryButton m_FreeDiffBtn;
-        private XUISecondaryButton m_FreeModsBtn;
-        private XUISecondaryButton m_ResetBtn;
+        private UISecondaryButton m_FreeDiffBtn;
+        private UISecondaryButton m_FreeModsBtn;
+        private UISecondaryButton m_ResetBtn;
 
         private static readonly Dictionary<string, Sprite> s_Icons = new Dictionary<string, Sprite>();
         private static bool s_IconsLoaded = false;
@@ -87,7 +88,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
-        private static void ApplyIconLayout(CP_SDK.UI.Components.CSecondaryButton p_Btn, string p_FieldKey)
+        private static void ApplyIconLayout(UIButtonComponent p_Btn, string p_FieldKey)
         {
             if (p_Btn == null)
                 return;
@@ -118,8 +119,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
-        private static XUISecondaryButton MakeModBtn(string p_FieldKey, string p_Label, Action p_OnClick, ref XUISecondaryButton p_Bind)
-            => XUISecondaryButton.Make(p_Label, p_OnClick)
+        private static UISecondaryButton MakeModBtn(string p_FieldKey, string p_Label, Action p_OnClick, ref UISecondaryButton p_Bind)
+            => UISecondaryButton.Make(p_Label, p_OnClick)
                 .SetFontSize(2.55f)
                 .SetWidth(33f)
                 .SetHeight(7.8f)
@@ -131,15 +132,15 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             EnsureIconsLoaded();
             m_Tabs = LeftPanelTabsStrip.Build(SteamMultiplayer.ELeftPanelMode.Modifiers, out var l_TabsLayout);
 
-            Templates.FullRectLayout(
+            UITemplates.FullRectLayout(
                 l_TabsLayout,
 
-                XUIText.Make("Total Score <b><color=#55CCFF>100%</color></b>   |   Max Rank <b><color=#55CCFF>SS</color></b>")
+                UIText.Make("Total Score <b><color=#55CCFF>100%</color></b>   |   Max Rank <b><color=#55CCFF>SS</color></b>")
                     .SetAlign(TextAlignmentOptions.Center)
                     .SetFontSize(3.15f)
                     .Bind(ref m_ScoreInfoText),
 
-                XUIGLayout.Make(
+                UIGLayout.Make(
                     MakeModBtn("_noFailOn0Energy", "No Fail\n+0% / -50%", () => ToggleModifier(m =>
                     {
                         m.NoFail = !m.NoFail;
@@ -196,20 +197,20 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(110f)
                 .SetHeight(43f),
 
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("Free Diff: OFF", OnToggleFreeDiffClicked)
+                UIHLayout.Make(
+                    UISecondaryButton.Make("Free Diff: OFF", OnToggleFreeDiffClicked)
                         .SetFontSize(2.45f)
                         .SetWidth(35f)
                         .SetHeight(5.6f)
                         .Bind(ref m_FreeDiffBtn),
 
-                    XUISecondaryButton.Make("Free Mods: OFF", OnToggleFreeModsClicked)
+                    UISecondaryButton.Make("Free Mods: OFF", OnToggleFreeModsClicked)
                         .SetFontSize(2.45f)
                         .SetWidth(35f)
                         .SetHeight(5.6f)
                         .Bind(ref m_FreeModsBtn),
 
-                    XUISecondaryButton.Make("Reset", () => ToggleModifier(_ => { }, resetAll: true))
+                    UISecondaryButton.Make("Reset", () => ToggleModifier(_ => { }, resetAll: true))
                         .SetFontSize(2.45f)
                         .SetWidth(32f)
                         .SetHeight(5.6f)
@@ -218,7 +219,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetPadding(0)
                 .SetSpacing(1.5f),
 
-                XUIText.Make("Host controls shared modifiers.")
+                UIText.Make("Host controls shared modifiers.")
                     .SetAlign(TextAlignmentOptions.Center)
                     .SetFontSize(2.55f)
                     .SetColor(new Color(0.8f, 0.85f, 0.95f, 0.85f))
@@ -298,7 +299,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             l_Lobby.SetModifiers(l_RoomNext);
         }
 
-        private static void UpdateTile(XUISecondaryButton p_Btn, string p_FieldKey, bool p_Interactable, bool p_Active, Color p_ActiveColor)
+        private static void UpdateTile(UISecondaryButton p_Btn, string p_FieldKey, bool p_Interactable, bool p_Active, Color p_ActiveColor)
         {
             if (p_Btn == null)
                 return;
@@ -312,7 +313,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshUI()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_ScoreInfoText == null || m_ScoreInfoText.Element == null)
                     return;

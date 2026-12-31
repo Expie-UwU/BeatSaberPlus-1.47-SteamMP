@@ -1143,14 +1143,14 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             StatusMessage = $"Downloading {SelectedSong.SongName}...";
             OnStateChanged?.Invoke();
 
-            CP_SDK_BS.Game.BeatMapsClient.GetOnlineByHash(l_Hash, (p_Success, p_MapDetail) =>
+            Core.BeatSaverApiClient.GetMapByHash(l_Hash, (p_Success, p_MapDetail) =>
             {
                 if (l_Token.IsCancellationRequested)
                     return;
 
                 if (!p_Success || p_MapDetail == null)
                 {
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    Core.MainThreadDispatcher.Enqueue(() =>
                     {
                         if (l_Token.IsCancellationRequested)
                             return;
@@ -1164,12 +1164,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     return;
                 }
 
-                var l_ExactVersion = p_MapDetail.versions?.FirstOrDefault(v => string.Equals(v.hash, l_Hash, StringComparison.OrdinalIgnoreCase));
+                var l_ExactVersion = p_MapDetail.Versions?.FirstOrDefault(v => string.Equals(v.Hash, l_Hash, StringComparison.OrdinalIgnoreCase));
                 var l_Version = l_ExactVersion ?? p_MapDetail.SelectMapVersion();
 
                 if (l_Version == null)
                 {
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    Core.MainThreadDispatcher.Enqueue(() =>
                     {
                         if (l_Token.IsCancellationRequested)
                             return;
@@ -1184,9 +1184,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 }
 
                 // Verify BeatSaver version hash matches the exact custom level hash requested by the lobby
-                if (!string.Equals(l_Version.hash, l_Hash, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(l_Version.Hash, l_Hash, StringComparison.OrdinalIgnoreCase))
                 {
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    Core.MainThreadDispatcher.Enqueue(() =>
                     {
                         if (l_Token.IsCancellationRequested)
                             return;
@@ -1215,7 +1215,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     {
                         Interlocked.Exchange(ref m_LastDownloadProgressNotifyUtcMs, l_NowMs);
                         string l_Status = $"Downloading {(int)Math.Round(l_Clamped * 100f)}%...";
-                        CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                        Core.MainThreadDispatcher.Enqueue(() =>
                         {
                             if (l_Token.IsCancellationRequested || !IsDownloadingMap)
                                 return;
@@ -1227,14 +1227,14 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     }
                 });
 
-                CP_SDK_BS.Game.BeatMapsClient.DownloadSong(p_MapDetail, l_Version, l_Token, (p_DlSuccess, p_Folder) =>
+                Core.BeatSaverApiClient.DownloadSong(p_MapDetail, l_Version, l_Token, (p_DlSuccess, p_Folder) =>
                 {
                     if (l_Token.IsCancellationRequested)
                         return;
 
                     if (!p_DlSuccess)
                     {
-                        CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                        Core.MainThreadDispatcher.Enqueue(() =>
                         {
                             if (l_Token.IsCancellationRequested)
                                 return;
@@ -1248,7 +1248,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         return;
                     }
 
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    Core.MainThreadDispatcher.Enqueue(() =>
                     {
                         if (l_Token.IsCancellationRequested)
                             return;
@@ -1257,10 +1257,10 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         DownloadStatus = "Refreshing songs...";
                         OnStateChanged?.Invoke();
 
-                        CP_SDK_BS.Game.Levels.ReloadSongs(false, () =>
+                        Core.LevelHelper.ReloadSongs(false, () =>
                         {
                             Game.SongsLoadedBridge.NotifySongsLoaded();
-                            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                            Core.MainThreadDispatcher.Enqueue(() =>
                             {
                                 if (l_Token.IsCancellationRequested)
                                     return;
@@ -1269,7 +1269,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                                 m_LastCheckedLevelId = null;
                                 UpdateLocalHasSong(true);
 
-                                bool l_FoundExactHash = CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out _, true);
+                                bool l_FoundExactHash = Core.LevelHelper.TryGetBeatmapLevel(l_LevelId, out _);
                                 if (LocalHasSong)
                                 {
                                     DownloadStatus = "Downloaded!";
@@ -1551,8 +1551,8 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             string l_LevelId = SelectedSong?.LevelId ?? string.Empty;
             string l_CharName = SelectedSong?.CharacteristicSerializedName ?? "Standard";
             if (!string.IsNullOrEmpty(l_LevelId)
-                && CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out var l_Level, true)
-                && CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(l_CharName, out var l_CharSO))
+                && Core.LevelHelper.TryGetBeatmapLevel(l_LevelId, out var l_Level)
+                && Core.LevelHelper.TryGetCharacteristic(l_CharName, out var l_CharSO))
             {
                 return GetEffectiveLocalDifficulty(l_Level, l_CharSO, l_RoomDiff);
             }
@@ -1569,7 +1569,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (p_Level == null || p_CharSO == null)
                 return l_Preferred;
 
-            if (CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(p_Level, p_CharSO, l_Preferred))
+            if (Core.LevelHelper.HasDifficulty(p_Level, p_CharSO, l_Preferred))
                 return l_Preferred;
 
             // Clamp to nearest available difficulty for this characteristic
@@ -1578,7 +1578,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             for (int l_D = 0; l_D <= 4; ++l_D)
             {
                 var l_Candidate = (BeatmapDifficulty)l_D;
-                if (!CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(p_Level, p_CharSO, l_Candidate))
+                if (!Core.LevelHelper.HasDifficulty(p_Level, p_CharSO, l_Candidate))
                     continue;
 
                 int l_Dist = Math.Abs(l_D - (int)l_Preferred);
@@ -1599,7 +1599,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
             for (int l_D = 0; l_D <= 4; ++l_D)
             {
-                if (CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(p_Level, p_CharSO, (BeatmapDifficulty)l_D))
+                if (Core.LevelHelper.HasDifficulty(p_Level, p_CharSO, (BeatmapDifficulty)l_D))
                     return true;
             }
 
@@ -1622,19 +1622,19 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             bool l_Has = false;
             BeatmapLevel l_Level = null;
             BeatmapCharacteristicSO l_CharSO = null;
-            bool l_IsCustom = CP_SDK_BS.Game.Levels.LevelID_IsCustom(l_LevelId);
+            bool l_IsCustom = Core.LevelHelper.IsCustomLevelId(l_LevelId);
 
             if (string.IsNullOrEmpty(l_LevelId))
             {
                 l_Has = true;
             }
-            else if (CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out l_Level, true)
-                && CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(l_CharName, out l_CharSO))
+            else if (Core.LevelHelper.TryGetBeatmapLevel(l_LevelId, out l_Level)
+                && Core.LevelHelper.TryGetCharacteristic(l_CharName, out l_CharSO))
             {
                 if (FreeDifficulty)
                     l_Has = BeatmapLevelHasAnyDifficulty(l_Level, l_CharSO);
                 else
-                    l_Has = CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)l_Diff);
+                    l_Has = Core.LevelHelper.HasDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)l_Diff);
 
                 // For non-custom levels (OST / DLC), verify actual DLC entitlement asynchronously
                 if (l_Has && !l_IsCustom)
@@ -1689,12 +1689,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     return;
             }
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 Task<bool> l_Task;
                 try
                 {
-                    l_Task = CP_SDK_BS.Game.Levels.OwnDLCLevelByLevelID(p_LevelId);
+                    l_Task = Core.LevelHelper.OwnsDlcLevelAsync(p_LevelId);
                 }
                 catch
                 {
@@ -1724,7 +1724,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 m_DlcOwnershipCache[p_LevelId] = p_Owned;
             }
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 if (!IsInLobby || !string.Equals(SelectedSong?.LevelId, p_LevelId, StringComparison.OrdinalIgnoreCase))
                     return;
@@ -1749,7 +1749,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     l_AllReqs.Add(l_Trim);
             }
 
-            if (string.IsNullOrEmpty(p_LevelId) || !CP_SDK_BS.Game.Levels.LevelID_IsCustom(p_LevelId))
+            if (string.IsNullOrEmpty(p_LevelId) || !Core.LevelHelper.IsCustomLevelId(p_LevelId))
             {
                 CurrentSongRequirements = Array.Empty<string>();
                 LocalMissingRequirements = Array.Empty<string>();
@@ -1764,7 +1764,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             if (p_Level != null && p_CharSO != null)
             {
                 l_CheckedLocally = true;
-                if (CP_SDK_BS.Game.Levels.TryGetCustomRequirementsFor(p_Level, p_CharSO, l_EffDiff, out var l_LocalReqs) && l_LocalReqs != null)
+                if (Core.LevelHelper.TryGetCustomRequirements(p_Level, p_CharSO, l_EffDiff, out var l_LocalReqs) && l_LocalReqs != null)
                 {
                     for (int l_I = 0; l_I < l_LocalReqs.Count; ++l_I)
                         AddReq(l_LocalReqs[l_I]);
@@ -1801,7 +1801,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             var l_Missing = new List<string>();
             for (int l_I = 0; l_I < l_AllReqs.Count; ++l_I)
             {
-                if (!CP_SDK_BS.Game.Levels.HasMappingCapability(l_AllReqs[l_I]))
+                if (!Core.LevelHelper.HasMappingCapability(l_AllReqs[l_I]))
                     l_Missing.Add(l_AllReqs[l_I]);
             }
 
@@ -1821,28 +1821,28 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             }
         }
 
-        private void CacheBeatSaverRequirements(string p_LevelId, CP_SDK_BS.Game.BeatMaps.MapVersion p_Version)
+        private void CacheBeatSaverRequirements(string p_LevelId, Core.BeatSaverMapVersion p_Version)
         {
-            if (string.IsNullOrEmpty(p_LevelId) || p_Version?.diffs == null)
+            if (string.IsNullOrEmpty(p_LevelId) || p_Version?.Diffs == null)
                 return;
 
             lock (m_Lock)
             {
-                for (int l_I = 0; l_I < p_Version.diffs.Length; ++l_I)
+                for (int l_I = 0; l_I < p_Version.Diffs.Count; ++l_I)
                 {
-                    var l_D = p_Version.diffs[l_I];
+                    var l_D = p_Version.Diffs[l_I];
                     if (l_D == null)
                         continue;
 
-                    var l_DiffEnum = CP_SDK_BS.Game.Levels.BeatmapDifficultySerializedNameToBeatmapDifficulty(l_D.difficulty ?? string.Empty);
-                    string l_Char = CP_SDK_BS.Game.Levels.SanitizeBeatmapCharacteristicSOSerializedName(l_D.characteristic ?? "Standard");
+                    var l_DiffEnum = Core.LevelHelper.ParseDifficulty(l_D.Difficulty ?? string.Empty);
+                    string l_Char = Core.LevelHelper.SanitizeCharacteristicName(l_D.Characteristic ?? "Standard");
                     string l_Key = $"{p_LevelId}|{l_Char}|{(int)l_DiffEnum}";
 
                     var l_Reqs = new List<string>(4);
-                    if (l_D.ne)     l_Reqs.Add("Noodle Extensions");
-                    if (l_D.me)     l_Reqs.Add("Mapping Extensions");
-                    if (l_D.chroma) l_Reqs.Add("Chroma");
-                    if (l_D.cinema) l_Reqs.Add("Cinema");
+                    if (l_D.NoodleExtensions)  l_Reqs.Add("Noodle Extensions");
+                    if (l_D.MappingExtensions) l_Reqs.Add("Mapping Extensions");
+                    if (l_D.Chroma)            l_Reqs.Add("Chroma");
+                    if (l_D.Cinema)            l_Reqs.Add("Cinema");
 
                     m_BeatSaverReqsCache[l_Key] = l_Reqs.ToArray();
                 }
@@ -1861,7 +1861,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                     return;
             }
 
-            CP_SDK_BS.Game.BeatMapsClient.GetOnlineByHash(l_Hash, (p_Ok, p_MapDetail) =>
+            Core.BeatSaverApiClient.GetMapByHash(l_Hash, (p_Ok, p_MapDetail) =>
             {
                 lock (m_Lock)
                     m_BeatSaverReqsInFlight.Remove(l_Hash);
@@ -1869,7 +1869,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 if (!p_Ok || p_MapDetail == null)
                     return;
 
-                var l_Version = p_MapDetail.versions?.FirstOrDefault(v => string.Equals(v.hash, l_Hash, StringComparison.OrdinalIgnoreCase))
+                var l_Version = p_MapDetail.Versions?.FirstOrDefault(v => string.Equals(v.Hash, l_Hash, StringComparison.OrdinalIgnoreCase))
                     ?? p_MapDetail.SelectMapVersion();
                 if (l_Version == null)
                     return;
@@ -1881,7 +1881,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         m_BeatSaverReqsCache[l_ReqKey] = Array.Empty<string>();
                 }
 
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                Core.MainThreadDispatcher.Enqueue(() =>
                 {
                     if (!IsInLobby || !string.Equals(SelectedSong?.LevelId, p_LevelId, StringComparison.OrdinalIgnoreCase))
                         return;

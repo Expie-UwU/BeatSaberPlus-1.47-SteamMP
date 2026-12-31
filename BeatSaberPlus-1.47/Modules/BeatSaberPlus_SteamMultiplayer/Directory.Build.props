@@ -1,30 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project>
 
-    <!-- Plugin Metadata -->
+    <!-- Plugin Metadata (BeatMods / BSManager Ready) -->
     <PropertyGroup>
         <PluginId>SteamMP_Multiplayer</PluginId>
-        <PluginName>SteamMP_Multiplayer</PluginName>
+        <PluginName>SteamMP Multiplayer</PluginName>
         <PluginHint>BeatSaberPlus_SteamMultiplayer.Plugin</PluginHint>
-        <Authors>Expie-UwU, neon, hydrogen, helium</Authors>
-        <Version>1.5.0</Version>
+        <Authors>Expie-UwU</Authors>
+        <Version>1.6.0</Version>
         <GameVersion>1.47.0</GameVersion>
-        <Description>Steam Lobbies and P2P Multiplayer module for Beat Saber 1.47.0</Description>
+        <Description>Play Beat Saber co-op with Steam friends via Steam Lobbies &amp; P2P: real-time 3D avatars, native sabers, BeatSaver auto-download, Free Difficulty/Modifiers, spectator mode, and no-desync pause.</Description>
         <ProjectHome>https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP</ProjectHome>
+        <ProjectSource>https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP</ProjectSource>
     </PropertyGroup>
 
-    <!-- Plugin Dependencies -->
+    <!-- Plugin Dependencies (All BeatMods 1.47.0 approved) -->
     <ItemGroup>
         <DependsOn Include="BSIPA" Version="^4.3.0" />
-        <DependsOn Include="ChatPlexSDK_BS" Version=">=1.5.0" />
+        <DependsOn Include="BeatSaberMarkupLanguage" Version="^1.14.0" />
+        <DependsOn Include="SongCore" Version="^3.17.0" />
     </ItemGroup>
 
     <!-- Plugin Load Order -->
     <ItemGroup>
         <LoadAfter Include="BSIPA" />
-        <LoadAfter Include="ChatPlexSDK_BS" />
-        <LoadAfter Include="SongCore" />
         <LoadAfter Include="BeatSaberMarkupLanguage" />
+        <LoadAfter Include="SongCore" />
         <LoadAfter Include="SiraLocalizer" />
         <ConflictsWith Include="BeatSaberPlus_SteamMultiplayer" Version="*" />
     </ItemGroup>
@@ -40,7 +41,6 @@
 
     <ItemGroup>
         <OutputCopy Include="$(OutputPath)\$(TargetFileName)" OutputPath="Plugins\$(TargetFileName)" />
-        <OutputCopy Include="$(OutputPath)\$(TargetName).pdb" OutputPath="Plugins\$(TargetName).pdb" />
     </ItemGroup>
 
 </Project>

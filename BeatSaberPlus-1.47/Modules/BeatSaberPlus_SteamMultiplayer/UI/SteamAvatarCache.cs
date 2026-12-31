@@ -94,7 +94,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (l_Id == 0 || l_Handle <= 0)
                 return;
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 s_Pending.Remove(l_Id);
                 if (TryBuildFromHandle(l_Id, l_Handle, out _))

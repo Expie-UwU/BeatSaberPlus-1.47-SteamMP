@@ -1,7 +1,6 @@
 using ChatPlexMod_SteamMultiplayer.Network;
-using CP_SDK.UI;
-using CP_SDK.UI.Data;
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using Steamworks;
 using System;
 using System.Collections;
@@ -19,7 +18,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// Center lobby view with two-state Hub / Active Lobby layout, Hero Song Card, audio preview,
     /// BeatSaver download progress bar, GitHub update banner, and EN/RU live localization.
     /// </summary>
-    internal sealed class LobbyView : CP_SDK.UI.ViewController<LobbyView>
+    internal sealed class LobbyView : SteamMPViewController
     {
         private static readonly Color s_ReadyOnBg    = new Color(0.10f, 0.72f, 0.42f, 1.0f);
         private static readonly Color s_ReadyOffBg   = new Color(0.18f, 0.21f, 0.28f, 0.95f);
@@ -30,7 +29,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private static readonly Color s_HeroCardBg   = new Color(0.06f, 0.10f, 0.19f, 0.88f);
         private static readonly Color s_BannerBg     = new Color(0.45f, 0.26f, 0.04f, 0.92f);
 
-        private sealed class FriendLobbyListItem : TextListItem
+        private sealed class FriendLobbyListItem : UITextListItem
         {
             public readonly FriendLobbyEntry Entry;
 
@@ -41,11 +40,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
-        private sealed class FriendsLobbyModal : IModal
+        private sealed class FriendsLobbyModal : SteamMPModal
         {
-            private XUIText m_StatusText;
-            private XUIVVList m_List;
-            private XUIPrimaryButton m_JoinBtn;
+            private UIText m_StatusText;
+            private UIVerticalList m_List;
+            private UIPrimaryButton m_JoinBtn;
             private FriendLobbyEntry m_SelectedEntry;
             private bool m_Built;
 
@@ -54,25 +53,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 if (!m_Built)
                 {
                     m_Built = true;
-                    Templates.ModalRectLayout(
-                        Templates.TitleBar(SMLoc.Pick("Friends Lobbies", "Комнаты друзей")),
+                    UITemplates.ModalRectLayout(
+                        UITemplates.TitleBar(SMLoc.Pick("Friends Lobbies", "Комнаты друзей")),
 
-                        XUIText.Make("Checking Steam friends...")
+                        UIText.Make("Checking Steam friends...")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(2.8f)
                             .SetColor(new Color(0.8f, 0.88f, 0.98f, 0.95f))
                             .Bind(ref m_StatusText),
 
-                        XUIHLayout.Make(
-                            XUIVVList.Make()
-                                .SetListCellPrefab(ListCellPrefabs<TextListCell>.Get())
+                        UIHLayout.Make(
+                            UIVerticalList.Make()
                                 .OnListItemSelected(OnListItemSelected)
                                 .Bind(ref m_List)
                         )
                         .SetHeight(32f)
                         .SetSpacing(0)
                         .SetPadding(0)
-                        .SetBackground(true, UISystem.ListBGColor)
+                        .SetBackground(true, UIStyles.ListBGColor)
                         .OnReady(x =>
                         {
                             x.CSizeFitter.horizontalFit = x.CSizeFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -80,10 +78,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             x.HOrVLayoutGroup.childForceExpandHeight = true;
                         }),
 
-                        XUIHLayout.Make(
-                            XUISecondaryButton.Make("Refresh", OnRefreshClicked).SetFontSize(2.7f).SetWidth(24f).SetHeight(5.8f),
-                            XUIPrimaryButton.Make("Join Lobby", OnJoinClicked).SetFontSize(2.7f).SetWidth(28f).SetHeight(5.8f).Bind(ref m_JoinBtn),
-                            XUISecondaryButton.Make("Close", OnCloseClicked).SetFontSize(2.7f).SetWidth(22f).SetHeight(5.8f)
+                        UIHLayout.Make(
+                            UISecondaryButton.Make("Refresh", OnRefreshClicked).SetFontSize(2.7f).SetWidth(24f).SetHeight(5.8f),
+                            UIPrimaryButton.Make("Join Lobby", OnJoinClicked).SetFontSize(2.7f).SetWidth(28f).SetHeight(5.8f).Bind(ref m_JoinBtn),
+                            UISecondaryButton.Make("Close", OnCloseClicked).SetFontSize(2.7f).SetWidth(22f).SetHeight(5.8f)
                         )
                         .SetPadding(0)
                         .SetSpacing(2f)
@@ -130,7 +128,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_JoinBtn?.SetInteractable(m_SelectedEntry != null);
             }
 
-            private void OnListItemSelected(IListItem p_Item)
+            private void OnListItemSelected(UIListItem p_Item)
             {
                 m_SelectedEntry = (p_Item as FriendLobbyListItem)?.Entry;
                 m_JoinBtn?.SetInteractable(m_SelectedEntry != null);
@@ -159,65 +157,65 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         }
 
         // Root state containers
-        private XUIVLayout m_HubRoot;
-        private XUIVLayout m_ActiveLobbyRoot;
+        private UIVLayout m_HubRoot;
+        private UIVLayout m_ActiveLobbyRoot;
 
         // Hub widgets
-        private XUIText m_HubTitleText;
-        private XUISecondaryButton m_HubAvatarBtn;
-        private XUISecondaryButton m_HubLangBtn;
-        private XUIHLayout m_HubUpdateBanner;
-        private XUIText m_HubUpdateBannerText;
-        private XUISecondaryButton m_HubOpenGhBtn;
-        private XUISecondaryButton m_HubHideBannerBtn;
-        private XUIText m_HubCreateTitle;
-        private XUIText m_HubCreateDesc;
-        private XUIPrimaryButton m_HubCreateBtn;
-        private XUIText m_HubCreateHint;
-        private XUIText m_HubFriendsTitle;
-        private XUISecondaryButton m_HubRefreshFriendsBtn;
-        private XUIVVList m_HubFriendsList;
-        private XUIText m_HubFriendsStatus;
-        private XUIPrimaryButton m_HubJoinSelectedBtn;
+        private UIText m_HubTitleText;
+        private UISecondaryButton m_HubAvatarBtn;
+        private UISecondaryButton m_HubLangBtn;
+        private UIHLayout m_HubUpdateBanner;
+        private UIText m_HubUpdateBannerText;
+        private UISecondaryButton m_HubOpenGhBtn;
+        private UISecondaryButton m_HubHideBannerBtn;
+        private UIText m_HubCreateTitle;
+        private UIText m_HubCreateDesc;
+        private UIPrimaryButton m_HubCreateBtn;
+        private UIText m_HubCreateHint;
+        private UIText m_HubFriendsTitle;
+        private UISecondaryButton m_HubRefreshFriendsBtn;
+        private UIVerticalList m_HubFriendsList;
+        private UIText m_HubFriendsStatus;
+        private UIPrimaryButton m_HubJoinSelectedBtn;
         private FriendLobbyEntry m_HubSelectedEntry;
 
         // Active Lobby widgets
-        private XUIText m_ActiveHeaderText;
-        private XUISecondaryButton m_InviteBtn;
-        private XUISecondaryButton m_FriendsModalBtn;
-        private XUISecondaryButton m_ActiveAvatarBtn;
-        private XUISecondaryButton m_ActiveLangBtn;
-        private XUISecondaryButton m_LeaveBtn;
+        private UIText m_ActiveHeaderText;
+        private UISecondaryButton m_InviteBtn;
+        private UISecondaryButton m_FriendsModalBtn;
+        private UISecondaryButton m_ActiveAvatarBtn;
+        private UISecondaryButton m_ActiveLangBtn;
+        private UISecondaryButton m_LeaveBtn;
 
-        private XUIHLayout m_ActiveUpdateBanner;
-        private XUIText m_ActiveUpdateBannerText;
-        private XUISecondaryButton m_ActiveOpenGhBtn;
-        private XUISecondaryButton m_ActiveHideBannerBtn;
+        private UIHLayout m_ActiveUpdateBanner;
+        private UIText m_ActiveUpdateBannerText;
+        private UISecondaryButton m_ActiveOpenGhBtn;
+        private UISecondaryButton m_ActiveHideBannerBtn;
 
-        private XUIImage m_SongCover;
-        private XUIText m_SongTitleText;
-        private XUIText m_SongMetaText;
-        private XUIText m_SongReqText;
-        private XUIHLayout m_DownloadBarTrack;
-        private XUIHLayout m_DownloadBarFill;
+        private UIImage m_SongCover;
+        private UIText m_SongTitleText;
+        private UIText m_SongMetaText;
+        private UIText m_SongReqText;
+        private UIHLayout m_DownloadBarTrack;
+        private UIHLayout m_DownloadBarFill;
 
-        private XUIPrimaryButton m_SelectSongBtn;
-        private XUISecondaryButton m_ModeBtn;
-        private XUISecondaryButton m_DiffBtn;
-        private XUISecondaryButton m_PreviewBtn;
-        private XUIPrimaryButton m_DownloadBtn;
+        private UIPrimaryButton m_SelectSongBtn;
+        private UISecondaryButton m_ModeBtn;
+        private UISecondaryButton m_DiffBtn;
+        private UISecondaryButton m_PreviewBtn;
+        private UIPrimaryButton m_DownloadBtn;
 
-        private XUISecondaryButton m_ReadyBtn;
-        private XUIPrimaryButton m_StartBtn;
-        private XUIPrimaryButton m_RematchBtn;
+        private UISecondaryButton m_ReadyBtn;
+        private UIPrimaryButton m_StartBtn;
+        private UIPrimaryButton m_RematchBtn;
 
-        private XUIText m_ChatText;
-        private XUISecondaryButton m_PingReadyBtn;
-        private XUISecondaryButton m_PingWaitBtn;
-        private XUISecondaryButton m_PingGGBtn;
-        private XUISecondaryButton m_PingNiceBtn;
-        private XUITextInput m_ChatInput;
-        private XUIPrimaryButton m_SendChatBtn;
+        private UIText m_ChatText;
+        private UISecondaryButton m_PingReadyBtn;
+        private UISecondaryButton m_PingWaitBtn;
+        private UISecondaryButton m_PingGGBtn;
+        private UISecondaryButton m_PingNiceBtn;
+        private UITextInput m_ChatInput;
+        private UIPrimaryButton m_SendChatBtn;
 
         private FriendsLobbyModal m_FriendsModal;
         private bool m_UpdateBannerDismissed;
@@ -237,11 +235,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             SteamLobbyManager p_Lobby,
             List<FriendLobbyEntry> p_Entries,
             ulong p_PrevId,
-            out List<IListItem> p_Items,
+            out List<UIListItem> p_Items,
             out FriendLobbyListItem p_ItemToSelect,
             out FriendLobbyEntry p_NewSelected)
         {
-            p_Items = new List<IListItem>(p_Entries.Count);
+            p_Items = new List<UIListItem>(p_Entries.Count);
             p_ItemToSelect = null;
             p_NewSelected = null;
 
@@ -296,10 +294,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
         }
 
-        private XUIHLayout MakeUpdateBanner(ref XUIHLayout p_Root, ref XUIText p_Text, ref XUISecondaryButton p_OpenBtn, ref XUISecondaryButton p_HideBtn)
-            => XUIHLayout.Make(
-                XUIVLayout.Make(
-                    XUIText.Make("")
+        private UIHLayout MakeUpdateBanner(ref UIHLayout p_Root, ref UIText p_Text, ref UISecondaryButton p_OpenBtn, ref UISecondaryButton p_HideBtn)
+            => UIHLayout.Make(
+                UIVLayout.Make(
+                    UIText.Make("")
                         .SetAlign(TextAlignmentOptions.MidlineLeft)
                         .SetFontSize(2.55f)
                         .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -309,13 +307,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(102f)
                 .SetPadding(0),
 
-                XUISecondaryButton.Make("Open GitHub", OnOpenUpdateUrlClicked)
+                UISecondaryButton.Make("Open GitHub", OnOpenUpdateUrlClicked)
                     .SetFontSize(2.35f)
                     .SetWidth(20f)
                     .SetHeight(3.8f)
                     .Bind(ref p_OpenBtn),
 
-                XUISecondaryButton.Make("Hide", OnHideUpdateBannerClicked)
+                UISecondaryButton.Make("Hide", OnHideUpdateBannerClicked)
                     .SetFontSize(2.35f)
                     .SetWidth(12f)
                     .SetHeight(3.8f)
@@ -330,11 +328,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         protected override sealed void OnViewCreation()
         {
-            var l_HubLayout = XUIVLayout.Make(
+            var l_HubLayout = UIVLayout.Make(
                 // Hub top bar
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
-                        XUIText.Make($"<b>Steam Co-op Hub</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>")
+                UIHLayout.Make(
+                    UIVLayout.Make(
+                        UIText.Make($"<b>Steam Co-op Hub</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(4.1f)
                             .Bind(ref m_HubTitleText)
@@ -342,14 +340,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetWidth(98f)
                     .SetPadding(0),
 
-                    XUISecondaryButton.Make("Avatar", OnAvatarClicked)
+                    UISecondaryButton.Make("Avatar", OnAvatarClicked)
                         .SetFontSize(2.8f)
                         .SetWidth(18f)
                         .SetHeight(5.8f)
                         .SetBackgroundColor(s_UtilBtnBg)
                         .Bind(ref m_HubAvatarBtn),
 
-                    XUISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage())
+                    UISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage())
                         .SetFontSize(2.8f)
                         .SetWidth(14f)
                         .SetHeight(5.8f)
@@ -364,28 +362,28 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 MakeUpdateBanner(ref m_HubUpdateBanner, ref m_HubUpdateBannerText, ref m_HubOpenGhBtn, ref m_HubHideBannerBtn),
 
                 // Two-column Hub content
-                XUIHLayout.Make(
+                UIHLayout.Make(
                     // Left: Create Lobby Hero Card
-                    XUIVLayout.Make(
-                        XUIText.Make("Host a Match")
+                    UIVLayout.Make(
+                        UIText.Make("Host a Match")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(4.6f)
                             .Bind(ref m_HubCreateTitle),
 
-                        XUIText.Make("Create a Steam Friends-Only room (up to 16 players) with zero-lag P2P sync.")
+                        UIText.Make("Create a Steam Friends-Only room (up to 16 players) with zero-lag P2P sync.")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(3.05f)
                             .SetColor(new Color(0.84f, 0.90f, 0.98f, 0.94f))
                             .Bind(ref m_HubCreateDesc),
 
-                        XUIPrimaryButton.Make("Create Lobby", OnCreateLobbyClicked)
+                        UIPrimaryButton.Make("Create Lobby", OnCreateLobbyClicked)
                             .SetFontSize(3.6f)
                             .SetWidth(39f)
                             .SetHeight(10.5f)
                             .SetBackgroundColor(s_StartCyanBg)
                             .Bind(ref m_HubCreateBtn),
 
-                        XUIText.Make("Invite friends via Steam Overlay or copy join link inside the lobby.")
+                        UIText.Make("Invite friends via Steam Overlay or copy join link inside the lobby.")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(2.65f)
                             .SetColor(new Color(0.76f, 0.84f, 0.94f, 0.88f))
@@ -398,10 +396,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetBackground(true, new Color(0.07f, 0.18f, 0.34f, 0.88f), true),
 
                     // Right: Embedded Live Friends Lobbies Browser
-                    XUIVLayout.Make(
-                        XUIHLayout.Make(
-                            XUIVLayout.Make(
-                                XUIText.Make("Friends Lobbies")
+                    UIVLayout.Make(
+                        UIHLayout.Make(
+                            UIVLayout.Make(
+                                UIText.Make("Friends Lobbies")
                                     .SetAlign(TextAlignmentOptions.MidlineLeft)
                                     .SetFontSize(3.2f)
                                     .Bind(ref m_HubFriendsTitle)
@@ -409,7 +407,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             .SetWidth(64f)
                             .SetPadding(0),
 
-                            XUISecondaryButton.Make("Refresh", () => SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies())
+                            UISecondaryButton.Make("Refresh", () => SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies())
                                 .SetFontSize(2.5f)
                                 .SetWidth(19f)
                                 .SetHeight(4.8f)
@@ -419,9 +417,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .SetPadding(0)
                         .SetSpacing(1.5f),
 
-                        XUIHLayout.Make(
-                            XUIVVList.Make()
-                                .SetListCellPrefab(ListCellPrefabs<TextListCell>.Get())
+                        UIHLayout.Make(
+                            UIVerticalList.Make()
                                 .OnListItemSelected(OnHubFriendLobbySelected)
                                 .Bind(ref m_HubFriendsList)
                         )
@@ -429,7 +426,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .SetHeight(30f)
                         .SetSpacing(0)
                         .SetPadding(0)
-                        .SetBackground(true, UISystem.ListBGColor)
+                        .SetBackground(true, UIStyles.ListBGColor)
                         .OnReady(x =>
                         {
                             x.CSizeFitter.horizontalFit = x.CSizeFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -437,9 +434,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             x.HOrVLayoutGroup.childForceExpandHeight = true;
                         }),
 
-                        XUIHLayout.Make(
-                            XUIVLayout.Make(
-                                XUIText.Make("Checking Steam friends...")
+                        UIHLayout.Make(
+                            UIVLayout.Make(
+                                UIText.Make("Checking Steam friends...")
                                     .SetAlign(TextAlignmentOptions.MidlineLeft)
                                     .SetFontSize(2.45f)
                                     .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -449,7 +446,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             .SetWidth(54f)
                             .SetPadding(0),
 
-                            XUIPrimaryButton.Make("Join Lobby", OnHubJoinSelectedClicked)
+                            UIPrimaryButton.Make("Join Lobby", OnHubJoinSelectedClicked)
                                 .SetFontSize(2.7f)
                                 .SetWidth(28f)
                                 .SetHeight(5.8f)
@@ -474,11 +471,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             .SetSpacing(1.5f)
             .Bind(ref m_HubRoot);
 
-            var l_ActiveLayout = XUIVLayout.Make(
+            var l_ActiveLayout = UIVLayout.Make(
                 // Compact top utility bar
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
-                        XUIText.Make($"SteamMP v{SteamLobbyManager.LocalModVersion}")
+                UIHLayout.Make(
+                    UIVLayout.Make(
+                        UIText.Make($"SteamMP v{SteamLobbyManager.LocalModVersion}")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(3.05f)
                             .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -488,11 +485,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetWidth(58f)
                     .SetPadding(0),
 
-                    XUISecondaryButton.Make("Invite", OnInviteClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_InviteBtn),
-                    XUISecondaryButton.Make("Friends", OnJoinFriendClicked).SetFontSize(2.55f).SetWidth(17.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_FriendsModalBtn),
-                    XUISecondaryButton.Make("Avatar", OnAvatarClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveAvatarBtn),
-                    XUISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage()).SetFontSize(2.55f).SetWidth(10.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveLangBtn),
-                    XUISecondaryButton.Make("Leave", OnLeaveClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_LeaveBg).Bind(ref m_LeaveBtn)
+                    UISecondaryButton.Make("Invite", OnInviteClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_InviteBtn),
+                    UISecondaryButton.Make("Friends", OnJoinFriendClicked).SetFontSize(2.55f).SetWidth(17.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_FriendsModalBtn),
+                    UISecondaryButton.Make("Avatar", OnAvatarClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveAvatarBtn),
+                    UISecondaryButton.Make(SMLoc.Code, () => SMLoc.ToggleLanguage()).SetFontSize(2.55f).SetWidth(10.5f).SetHeight(5.2f).SetBackgroundColor(s_UtilBtnBg).Bind(ref m_ActiveLangBtn),
+                    UISecondaryButton.Make("Leave", OnLeaveClicked).SetFontSize(2.55f).SetWidth(14.5f).SetHeight(5.2f).SetBackgroundColor(s_LeaveBg).Bind(ref m_LeaveBtn)
                 )
                 .SetWidth(138f)
                 .SetHeight(6.4f)
@@ -503,21 +500,21 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 MakeUpdateBanner(ref m_ActiveUpdateBanner, ref m_ActiveUpdateBannerText, ref m_ActiveOpenGhBtn, ref m_ActiveHideBannerBtn),
 
                 // Hero Song Card
-                XUIHLayout.Make(
-                    XUIImage.Make(CP_SDK_BS.Game.Levels.GetDefaultPackCover())
+                UIHLayout.Make(
+                    UIImage.Make(LevelHelper.GetDefaultPackCover())
                         .SetWidth(20f)
                         .SetHeight(20f)
                         .Bind(ref m_SongCover),
 
-                    XUIVLayout.Make(
-                        XUIText.Make("<b>No song selected</b>")
+                    UIVLayout.Make(
+                        UIText.Make("<b>No song selected</b>")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(3.9f)
                             .SetOverflowMode(TextOverflowModes.Ellipsis)
                             .SetWrapping(false)
                             .Bind(ref m_SongTitleText),
 
-                        XUIText.Make("Pick a song via Select Song or Quick Songs tab")
+                        UIText.Make("Pick a song via Select Song or Quick Songs tab")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(2.8f)
                             .SetColor(new Color(0.84f, 0.90f, 0.98f, 0.95f))
@@ -525,15 +522,15 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             .SetWrapping(false)
                             .Bind(ref m_SongMetaText),
 
-                        XUIText.Make("")
+                        UIText.Make("")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(2.6f)
                             .SetColor(new Color(1f, 0.38f, 0.38f, 1f))
                             .Bind(ref m_SongReqText),
 
                         // BeatSaver horizontal progress bar
-                        XUIHLayout.Make(
-                            XUIHLayout.Make()
+                        UIHLayout.Make(
+                            UIHLayout.Make()
                                 .SetWidth(108f)
                                 .SetHeight(1.8f)
                                 .SetPadding(0)
@@ -548,12 +545,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .SetBackground(true, new Color(0.14f, 0.18f, 0.28f, 0.95f), false)
                         .Bind(ref m_DownloadBarTrack),
 
-                        XUIHLayout.Make(
-                            XUIPrimaryButton.Make("Select Song", OnPickInSoloClicked).SetFontSize(2.65f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_SelectSongBtn),
-                            XUISecondaryButton.Make("Mode", OnCycleModeClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_ModeBtn),
-                            XUISecondaryButton.Make("Diff", OnCycleDifficultyClicked).SetFontSize(2.6f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_DiffBtn),
-                            XUISecondaryButton.Make("Preview", OnPreviewClicked).SetFontSize(2.6f).SetWidth(16.5f).SetHeight(5.6f).Bind(ref m_PreviewBtn),
-                            XUIPrimaryButton.Make("Download", OnDownloadMapClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_DownloadBtn)
+                        UIHLayout.Make(
+                            UIPrimaryButton.Make("Select Song", OnPickInSoloClicked).SetFontSize(2.65f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_SelectSongBtn),
+                            UISecondaryButton.Make("Mode", OnCycleModeClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_ModeBtn),
+                            UISecondaryButton.Make("Diff", OnCycleDifficultyClicked).SetFontSize(2.6f).SetWidth(23.5f).SetHeight(5.6f).Bind(ref m_DiffBtn),
+                            UISecondaryButton.Make("Preview", OnPreviewClicked).SetFontSize(2.6f).SetWidth(16.5f).SetHeight(5.6f).Bind(ref m_PreviewBtn),
+                            UIPrimaryButton.Make("Download", OnDownloadMapClicked).SetFontSize(2.6f).SetWidth(20.5f).SetHeight(5.6f).Bind(ref m_DownloadBtn)
                         )
                         .SetWidth(110f)
                         .SetPadding(0)
@@ -569,32 +566,32 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetBackground(true, s_HeroCardBg, true),
 
                 // Primary CTA row
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("READY", OnToggleReadyClicked).SetFontSize(3.4f).SetWidth(54f).SetHeight(7.2f).SetBackgroundColor(s_ReadyOffBg).Bind(ref m_ReadyBtn),
-                    XUIPrimaryButton.Make("START MATCH", OnStartMatchClicked).SetFontSize(3.4f).SetWidth(58f).SetHeight(7.2f).SetBackgroundColor(s_StartCyanBg).Bind(ref m_StartBtn),
-                    XUIPrimaryButton.Make("Rematch", OnRematchClicked).SetFontSize(2.9f).SetWidth(22f).SetHeight(7.2f).Bind(ref m_RematchBtn)
+                UIHLayout.Make(
+                    UISecondaryButton.Make("READY", OnToggleReadyClicked).SetFontSize(3.4f).SetWidth(54f).SetHeight(7.2f).SetBackgroundColor(s_ReadyOffBg).Bind(ref m_ReadyBtn),
+                    UIPrimaryButton.Make("START MATCH", OnStartMatchClicked).SetFontSize(3.4f).SetWidth(58f).SetHeight(7.2f).SetBackgroundColor(s_StartCyanBg).Bind(ref m_StartBtn),
+                    UIPrimaryButton.Make("Rematch", OnRematchClicked).SetFontSize(2.9f).SetWidth(22f).SetHeight(7.2f).Bind(ref m_RematchBtn)
                 )
                 .SetWidth(138f)
                 .SetPadding(0)
                 .SetSpacing(2f),
 
                 // Compact chat & quick pings
-                Templates.ScrollableInfos(11.0f,
-                    XUIText.Make("")
+                UITemplates.ScrollableInfos(11.0f,
+                    UIText.Make("")
                         .SetAlign(TextAlignmentOptions.TopLeft)
                         .SetFontSize(2.9f)
                         .Bind(ref m_ChatText)
                 ),
 
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("Ready?", () => SendQuickPing("Ready?")).SetFontSize(2.55f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_PingReadyBtn),
-                    XUISecondaryButton.Make("Wait",   () => SendQuickPing("Wait")).SetFontSize(2.55f).SetWidth(12f).SetHeight(5.0f).Bind(ref m_PingWaitBtn),
-                    XUISecondaryButton.Make("GG",     () => SendQuickPing("GG")).SetFontSize(2.55f).SetWidth(10f).SetHeight(5.0f).Bind(ref m_PingGGBtn),
-                    XUISecondaryButton.Make("Nice!",  () => SendQuickPing("Nice!")).SetFontSize(2.55f).SetWidth(13f).SetHeight(5.0f).Bind(ref m_PingNiceBtn),
-                    XUITextInput.Make("Type chat message...")
+                UIHLayout.Make(
+                    UISecondaryButton.Make("Ready?", () => SendQuickPing("Ready?")).SetFontSize(2.55f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_PingReadyBtn),
+                    UISecondaryButton.Make("Wait",   () => SendQuickPing("Wait")).SetFontSize(2.55f).SetWidth(12f).SetHeight(5.0f).Bind(ref m_PingWaitBtn),
+                    UISecondaryButton.Make("GG",     () => SendQuickPing("GG")).SetFontSize(2.55f).SetWidth(10f).SetHeight(5.0f).Bind(ref m_PingGGBtn),
+                    UISecondaryButton.Make("Nice!",  () => SendQuickPing("Nice!")).SetFontSize(2.55f).SetWidth(13f).SetHeight(5.0f).Bind(ref m_PingNiceBtn),
+                    UITextInput.Make("Type chat message...")
                         .OnValueChanged(OnChatInputChanged)
                         .Bind(ref m_ChatInput),
-                    XUIPrimaryButton.Make("Send", OnSendChatClicked).SetFontSize(2.65f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_SendChatBtn)
+                    UIPrimaryButton.Make("Send", OnSendChatClicked).SetFontSize(2.65f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_SendChatBtn)
                 )
                 .SetWidth(138f)
                 .SetPadding(0)
@@ -605,7 +602,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             .SetSpacing(1.1f)
             .Bind(ref m_ActiveLobbyRoot);
 
-            Templates.FullRectLayoutMainView(
+            UITemplates.FullRectLayoutMainView(
                 l_HubLayout,
                 l_ActiveLayout
             )
@@ -673,7 +670,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void OnLanguageChanged()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 RefreshUI();
                 if (m_FriendsModal != null && m_FriendsModal.gameObject.activeSelf)
@@ -708,7 +705,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void OnUpdateStatusChanged()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 RefreshUpdateBanners();
                 RefreshChat();
@@ -717,7 +714,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void OnFriendLobbiesChanged()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 RefreshHubFriendsList();
                 UpdateFriendLobbyBadge();
@@ -751,7 +748,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             m_HubJoinSelectedBtn?.SetInteractable(m_HubSelectedEntry != null);
         }
 
-        private void OnHubFriendLobbySelected(IListItem p_Item)
+        private void OnHubFriendLobbySelected(UIListItem p_Item)
         {
             m_HubSelectedEntry = (p_Item as FriendLobbyListItem)?.Entry;
             m_HubJoinSelectedBtn?.SetInteractable(m_HubSelectedEntry != null);
@@ -865,7 +862,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshChat()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_ChatText == null || m_ChatText.Element == null)
                     return;
@@ -892,7 +889,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshUI()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_HubRoot == null || m_ActiveLobbyRoot == null)
                     return;
@@ -967,7 +964,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     if (m_LastCoverLevelId != null)
                     {
                         m_LastCoverLevelId = null;
-                        m_SongCover?.SetSprite(CP_SDK_BS.Game.Levels.GetDefaultPackCover());
+                        m_SongCover?.SetSprite(LevelHelper.GetDefaultPackCover());
                     }
                     if (!string.IsNullOrEmpty(m_PreviewingLevelId))
                         StopSongPreview();
@@ -975,7 +972,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 else
                 {
                     BeatmapLevel l_Beatmap = null;
-                    CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Lobby.SelectedSong.LevelId, out l_Beatmap, true);
+                    LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out l_Beatmap);
 
                     string l_LocalMapTag = l_Lobby.LocalHasSong ? " <color=#55FF88>[OK]</color>" : $" <color=#FF5555>[{SMLoc.Pick("MISSING", "НЕТ КАРТЫ")}]</color>";
                     m_SongTitleText?.SetText($"<b>{ScoreFormatHelper.EscapeTMP(l_Lobby.SelectedSong.SongName)}</b>{l_LocalMapTag}");
@@ -1028,7 +1025,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         m_LastCoverLevelId = l_Lobby.SelectedSong.LevelId;
                         if (l_Beatmap != null)
                         {
-                            CP_SDK_BS.Game.Levels.TryLoadBeatmapLevelCoverAsync(l_Beatmap, (p_Ok, p_Sprite) =>
+                            LevelHelper.TryLoadCoverAsync(l_Beatmap, (p_Ok, p_Sprite) =>
                             {
                                 if (m_LastCoverLevelId == l_Lobby.SelectedSong.LevelId && p_Sprite != null)
                                     m_SongCover?.SetSprite(p_Sprite);
@@ -1036,7 +1033,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         }
                         else
                         {
-                            m_SongCover?.SetSprite(CP_SDK_BS.Game.Levels.GetDefaultPackCover());
+                            m_SongCover?.SetSprite(LevelHelper.GetDefaultPackCover());
                         }
                     }
                 }
@@ -1140,7 +1137,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
 
             StopSongPreview();
-            if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_LevelId, out var l_Level, true) || l_Level == null)
+            if (!LevelHelper.TryGetBeatmapLevel(l_LevelId, out var l_Level) || l_Level == null)
                 return;
 
             m_PreviewingLevelId = l_LevelId;
@@ -1404,7 +1401,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
                 return;
 
-            if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Lobby.SelectedSong.LevelId, out var l_Level, true))
+            if (!LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out var l_Level))
                 return;
 
             var l_Chars = l_Level.GetCharacteristics(GameplayType.BeatSaber);
@@ -1429,7 +1426,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (l_Lobby.FreeDifficulty)
             {
                 BeatmapDifficulty l_CurrentMy = l_Lobby.GetEffectiveLocalDifficulty();
-                if (CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Lobby.SelectedSong.LevelId, out var l_LocalLevel, true))
+                if (LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out var l_LocalLevel))
                 {
                     if (!BeatmapCharacteristicExtensions.BeatmapCharacteristicFromSerializedName(l_Lobby.SelectedSong.CharacteristicSerializedName, out var l_LocalChar))
                         l_LocalChar = BeatmapCharacteristic.Standard;
@@ -1450,7 +1447,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
                 return;
 
-            if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Lobby.SelectedSong.LevelId, out var l_Level, true))
+            if (!LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out var l_Level))
                 return;
 
             if (!BeatmapCharacteristicExtensions.BeatmapCharacteristicFromSerializedName(l_Lobby.SelectedSong.CharacteristicSerializedName, out var l_Char))

@@ -10,7 +10,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (string.IsNullOrEmpty(p_Text))
                 return string.Empty;
 
-            return CP_SDK.Unity.TextMeshProU.EscapeString(p_Text);
+            return Toolkit.UIStyles.EscapeTMP(p_Text);
         }
 
         internal static string GetDiffColor(int p_Diff)

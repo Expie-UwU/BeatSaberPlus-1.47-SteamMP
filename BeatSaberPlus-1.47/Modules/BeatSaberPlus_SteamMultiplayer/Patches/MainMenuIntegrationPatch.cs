@@ -156,7 +156,10 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     internal static class PMainMenuViewController_DidActivate
     {
         private static void Postfix(MainMenuViewController __instance)
-            => MainMenuIntegrationHelper.RefreshOnlineButtonLabel(__instance);
+        {
+            SteamMultiplayer.Instance?.EnsureMenuButtonRegistered();
+            MainMenuIntegrationHelper.RefreshOnlineButtonLabel(__instance);
+        }
     }
 
     [HarmonyPatch(typeof(MainFlowCoordinator), nameof(MainFlowCoordinator.HandleMainMenuViewControllerDidFinish))]

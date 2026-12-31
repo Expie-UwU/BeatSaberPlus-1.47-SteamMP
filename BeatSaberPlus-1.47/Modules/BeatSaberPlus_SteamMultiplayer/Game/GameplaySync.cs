@@ -201,8 +201,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_LobbyManager.OnSpectateSyncResponseReceived += HandleSpectateSyncResponse;
             m_LobbyManager.OnBuildSpectateSyncResponse = BuildSpectateSyncResponse;
             m_LobbyManager.OnStateChanged += HandleLobbyStateChanged;
-            CP_SDK_BS.Game.Logic.OnLevelStarted += OnLevelStarted;
-            CP_SDK_BS.Game.Logic.OnLevelEnded += OnLevelEnded;
+            Core.GameLifecycle.OnLevelStarted += OnLevelStarted;
+            Core.GameLifecycle.OnLevelEnded += OnLevelEnded;
         }
 
         public void Shutdown()
@@ -214,8 +214,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (m_LobbyManager.OnBuildSpectateSyncResponse == BuildSpectateSyncResponse)
                 m_LobbyManager.OnBuildSpectateSyncResponse = null;
             m_LobbyManager.OnStateChanged -= HandleLobbyStateChanged;
-            CP_SDK_BS.Game.Logic.OnLevelStarted -= OnLevelStarted;
-            CP_SDK_BS.Game.Logic.OnLevelEnded -= OnLevelEnded;
+            Core.GameLifecycle.OnLevelStarted -= OnLevelStarted;
+            Core.GameLifecycle.OnLevelEnded -= OnLevelEnded;
 
             ClearPendingLaunch();
             ClearAudioBarrierState();
@@ -225,7 +225,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_SpectatorCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorCoroutine);
                 m_SpectatorCoroutine = null;
             }
             UnhookGameplay();
@@ -251,7 +251,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 && l_Target?.AvatarSkin != null
                 && !string.Equals(m_AppliedSaberSkinSignature, l_Target.AvatarSkinSignature, StringComparison.Ordinal))
             {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                Core.MainThreadDispatcher.Enqueue(() =>
                 {
                     if (IsSpectating && m_SpectateTargetSteamId == l_Target.SteamId.m_SteamID)
                         ApplySpectatedSaberColors(l_Target);
@@ -265,7 +265,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_PendingMatchId = 0;
             if (m_BarrierCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_BarrierCoroutine);
                 m_BarrierCoroutine = null;
             }
         }
@@ -276,12 +276,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             if (m_AudioBarrierCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioBarrierCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioBarrierCoroutine);
                 m_AudioBarrierCoroutine = null;
             }
             if (m_AudioDelayCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioDelayCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioDelayCoroutine);
                 m_AudioDelayCoroutine = null;
             }
             m_HeldGameSongController = null;
@@ -321,8 +321,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_AudioBarrierMatchId = l_MatchId;
 
             if (m_AudioBarrierCoroutine != null)
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioBarrierCoroutine);
-            m_AudioBarrierCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_AudioBarrierFallback(m_AudioBarrierMatchId));
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioBarrierCoroutine);
+            m_AudioBarrierCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_AudioBarrierFallback(m_AudioBarrierMatchId));
 
             m_LobbyManager.NotifySceneReady(m_AudioBarrierMatchId);
             return true;
@@ -344,7 +344,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void HandleAudioStartGo(long p_MatchId, int p_DelayMs)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 if (p_MatchId != 0)
                     m_ReceivedAudioGoMatchId = p_MatchId;
@@ -359,7 +359,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
                 if (m_AudioDelayCoroutine != null)
                 {
-                    CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioDelayCoroutine);
+                    Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioDelayCoroutine);
                     m_AudioDelayCoroutine = null;
                 }
 
@@ -367,7 +367,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     && m_GameplayManager._gameState == StandardLevelGameplayManager.GameState.Paused;
 
                 if (l_WaitMs >= 10 || l_IsPaused)
-                    m_AudioDelayCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_ReleaseAudioAfterDelay(l_WaitMs));
+                    m_AudioDelayCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_ReleaseAudioAfterDelay(l_WaitMs));
                 else
                     ReleaseHeldAudioStart();
             });
@@ -391,12 +391,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             if (m_AudioBarrierCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioBarrierCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioBarrierCoroutine);
                 m_AudioBarrierCoroutine = null;
             }
             if (m_AudioDelayCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_AudioDelayCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_AudioDelayCoroutine);
                 m_AudioDelayCoroutine = null;
             }
 
@@ -483,7 +483,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void HandleSpectateSyncResponse(SpectateSyncResponsePacket p_Resp)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 try
                 {
@@ -496,13 +496,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         return;
                     }
 
-                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(p_Resp.LevelId, out var l_Level, true))
+                    if (!Core.LevelHelper.TryGetBeatmapLevel(p_Resp.LevelId, out var l_Level))
                     {
                         OnLaunchError?.Invoke($"Missing song: {p_Resp.SongName}");
                         return;
                     }
 
-                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(p_Resp.CharacteristicSerializedName, out var l_CharSO))
+                    if (!Core.LevelHelper.TryGetCharacteristic(p_Resp.CharacteristicSerializedName, out var l_CharSO))
                     {
                         OnLaunchError?.Invoke($"Unknown characteristic: {p_Resp.CharacteristicSerializedName}");
                         return;
@@ -512,7 +512,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         ? m_LobbyManager.GetEffectiveLocalDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)p_Resp.Difficulty)
                         : (BeatmapDifficulty)p_Resp.Difficulty;
 
-                    if (!CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(l_Level, l_CharSO, l_Difficulty))
+                    if (!Core.LevelHelper.HasDifficulty(l_Level, l_CharSO, l_Difficulty))
                     {
                         OnLaunchError?.Invoke($"Difficulty {l_Difficulty} not found on {l_Level.songName}");
                         return;
@@ -528,9 +528,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         Math.Max(0f, p_Resp.SongLength - 4.0f)
                     );
 
-                    _ = CP_SDK_BS.Game.Levels.LoadBeatmapLevelDataByLevelID(p_Resp.LevelId, (l_LoadedLevel, l_LevelData) =>
+                    _ = Core.LevelHelper.LoadBeatmapLevelDataAsync(p_Resp.LevelId, (l_LoadedLevel, l_LevelData) =>
                     {
-                        CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                        Core.MainThreadDispatcher.Enqueue(() =>
                         {
                             if (m_LobbyManager == null || !m_LobbyManager.IsInLobby)
                                 return;
@@ -571,7 +571,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void HandleStartSong(StartSongPacket p_Packet)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 try
                 {
@@ -582,7 +582,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     m_PendingLateJoinTargetId = 0;
                     m_SkipAudioBarrierForNextSong = p_Packet.SkipBarrier;
 
-                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(p_Packet.LevelId, out var l_Level, true))
+                    if (!Core.LevelHelper.TryGetBeatmapLevel(p_Packet.LevelId, out var l_Level))
                     {
                         var l_Msg = $"Missing song: {p_Packet.SongName} ({p_Packet.LevelId})";
                         Logger.Instance?.Warning($"[GameplaySync] {l_Msg}");
@@ -590,7 +590,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         return;
                     }
 
-                    if (!CP_SDK_BS.Game.Levels.TryGetBeatmapCharacteristicSOBySerializedName(p_Packet.CharacteristicSerializedName, out var l_CharSO))
+                    if (!Core.LevelHelper.TryGetCharacteristic(p_Packet.CharacteristicSerializedName, out var l_CharSO))
                     {
                         var l_Msg = $"Unknown characteristic: {p_Packet.CharacteristicSerializedName}";
                         OnLaunchError?.Invoke(l_Msg);
@@ -601,16 +601,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         ? m_LobbyManager.GetEffectiveLocalDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)p_Packet.Difficulty)
                         : (BeatmapDifficulty)p_Packet.Difficulty;
 
-                    if (!CP_SDK_BS.Game.Levels.BeatmapLevel_HasDifficulty(l_Level, l_CharSO, l_Difficulty))
+                    if (!Core.LevelHelper.HasDifficulty(l_Level, l_CharSO, l_Difficulty))
                     {
                         var l_Msg = $"Difficulty {l_Difficulty} not found on {l_Level.songName}";
                         OnLaunchError?.Invoke(l_Msg);
                         return;
                     }
 
-                    _ = CP_SDK_BS.Game.Levels.LoadBeatmapLevelDataByLevelID(p_Packet.LevelId, (l_LoadedLevel, l_LevelData) =>
+                    _ = Core.LevelHelper.LoadBeatmapLevelDataAsync(p_Packet.LevelId, (l_LoadedLevel, l_LevelData) =>
                     {
-                        CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                        Core.MainThreadDispatcher.Enqueue(() =>
                         {
                             if (m_LobbyManager == null || !m_LobbyManager.IsInLobby)
                                 return;
@@ -650,8 +650,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                             );
 
                             if (m_BarrierCoroutine != null)
-                                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
-                            m_BarrierCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_LaunchBarrierFallback(l_MatchId));
+                                Core.MainThreadDispatcher.StopCoroutineSafe(m_BarrierCoroutine);
+                            m_BarrierCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_LaunchBarrierFallback(l_MatchId));
 
                             m_LobbyManager.NotifyMapLoaded(l_MatchId);
                         });
@@ -668,7 +668,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void HandleLaunchGo(long p_MatchId)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => TryExecutePendingLaunch(p_MatchId));
+            Core.MainThreadDispatcher.Enqueue(() => TryExecutePendingLaunch(p_MatchId));
         }
 
         private IEnumerator Coroutine_LaunchBarrierFallback(long p_MatchId)
@@ -694,7 +694,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_BarrierCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_BarrierCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_BarrierCoroutine);
                 m_BarrierCoroutine = null;
             }
 
@@ -717,7 +717,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 Patches.SoloPickerHelper.StopSongPreview();
                 Patches.SoloPickerHelper.RestoreDetailViewActionButton();
 
-                CP_SDK.UI.FlowCoordinators.MainFlowCoordinator.Instance()?.Dismiss();
+                SteamMultiplayer.Instance?.DismissLobby(true);
 
                 var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
                 if (l_GameMFC != null
@@ -838,7 +838,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (l_Transitions == null || l_Environments == null)
                 throw new InvalidOperationException("Invalid MenuTransitionsHelper or EnvironmentsListModel");
 
-            CP_SDK_BS.Game.Scoring.BeatLeader_ManualWarmUpSubmission();
+            Core.GameLifecycle.WarmUpBeatLeaderSubmission();
 
             var l_AdditionalInfo = new GameplayAdditionalInformation(
                 backButtonText: p_MenuButtonText
@@ -897,7 +897,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
-        private void OnLevelStarted(CP_SDK_BS.Game.LevelData p_LevelData)
+        private void OnLevelStarted(Core.LevelStartInfo p_LevelData)
         {
             if (!m_LobbyManager.IsInLobby)
                 return;
@@ -936,15 +936,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_LobbyManager.SetInGame(true);
 
             if (m_HookCoroutine != null)
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_HookCoroutine);
             if (m_ScoreFlushCoroutine != null)
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_ScoreFlushCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_ScoreFlushCoroutine);
 
-            m_HookCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_HookGameplayControllers());
-            m_ScoreFlushCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_ScoreFlushLoop());
+            m_HookCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_HookGameplayControllers());
+            m_ScoreFlushCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_ScoreFlushLoop());
         }
 
-        private void OnLevelEnded(CP_SDK_BS.Game.LevelCompletionData p_Completion)
+        private void OnLevelEnded(Core.LevelEndInfo p_Completion)
         {
             bool l_WasLateJoin = m_IsLateJoinSpectator;
             bool l_WasSpectating = m_DidSpectateThisLevel;
@@ -987,7 +987,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             var l_Res = p_Completion.Results;
             var l_Score = l_Res.score.modified > 0 ? l_Res.score.modified : l_Res.score.multiplied;
             var l_MaxScore = Math.Max(1, p_Completion.MaxMultipliedScore);
-            var l_Acc = (float)Math.Round(100.0f * CP_SDK_BS.Game.Levels.GetAccuracy(l_MaxScore, l_Res.score.multiplied), 2);
+            var l_Acc = (float)Math.Round(100.0f * Core.LevelHelper.ComputeAccuracy(l_MaxScore, l_Res.score.multiplied), 2);
             var l_Misses = l_Res.missedCutsCount + l_Res.badCutsCount;
             var l_FullCombo = l_Res.fullCombo;
             var l_Cleared = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
@@ -1193,8 +1193,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_LastSpectatorSeekTime = l_Now;
                 float l_PauseDur = Mathf.Clamp(l_Drift, 0.25f, 3.0f);
                 if (m_SpectatorPauseDriftCoroutine != null)
-                    CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorPauseDriftCoroutine);
-                m_SpectatorPauseDriftCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_BriefSpectatorPause(l_PauseDur));
+                    Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorPauseDriftCoroutine);
+                m_SpectatorPauseDriftCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_BriefSpectatorPause(l_PauseDur));
             }
         }
 
@@ -1232,13 +1232,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_HookCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_HookCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_HookCoroutine);
                 m_HookCoroutine = null;
             }
 
             if (m_ScoreFlushCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_ScoreFlushCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_ScoreFlushCoroutine);
                 m_ScoreFlushCoroutine = null;
             }
 
@@ -1516,12 +1516,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_SpectatorCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorCoroutine);
                 m_SpectatorCoroutine = null;
             }
             if (m_SpectatorPauseDriftCoroutine != null)
             {
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorPauseDriftCoroutine);
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorPauseDriftCoroutine);
                 m_SpectatorPauseDriftCoroutine = null;
                 m_IsSpectatorBriefPausing = false;
             }
@@ -1723,8 +1723,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             ApplySpectatorTarget(l_Target, l_Targets);
 
             if (m_SpectatorCoroutine != null)
-                CP_SDK.Unity.MTCoroutineStarter.Stop(m_SpectatorCoroutine);
-            m_SpectatorCoroutine = CP_SDK.Unity.MTCoroutineStarter.Start(Coroutine_SpectatorLoop());
+                Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorCoroutine);
+            m_SpectatorCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_SpectatorLoop());
 
             OnSpectatorStateChanged?.Invoke(true, CurrentSpectatorPreset);
             SteamMultiplayer.NotifyCamera2StateChanged();

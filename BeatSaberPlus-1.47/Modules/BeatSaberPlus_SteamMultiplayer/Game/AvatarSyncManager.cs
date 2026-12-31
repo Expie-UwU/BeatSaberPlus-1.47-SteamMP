@@ -207,7 +207,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             // 10 Hz NameTag dirty-check cache
             public bool HasTagCache;
-            public CP_SDK.EGenericScene LastTagScene;
+            public Core.GameScene LastTagScene;
             public string LastTagName;
             public int LastTagScore;
             public int LastTagAccTenths;
@@ -493,8 +493,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void UpdateIsPlayingFlag()
         {
-            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            bool l_InSupportedScene = (l_Scene == CP_SDK.EGenericScene.Playing || l_Scene == CP_SDK.EGenericScene.Menu)
+            var l_Scene = Core.GameLifecycle.ActiveScene;
+            bool l_InSupportedScene = (l_Scene == Core.GameScene.Playing || l_Scene == Core.GameScene.Menu)
                 && m_LobbyManager != null
                 && m_LobbyManager.IsInLobby;
 
@@ -508,19 +508,19 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (SMConfig.Instance == null || !SMConfig.Instance.ShowAvatars || m_LobbyManager == null || !m_LobbyManager.IsInLobby)
                 return false;
 
-            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            if (l_Scene == CP_SDK.EGenericScene.Playing)
+            var l_Scene = Core.GameLifecycle.ActiveScene;
+            if (l_Scene == Core.GameScene.Playing)
                 return true;
 
-            if (l_Scene == CP_SDK.EGenericScene.Menu)
+            if (l_Scene == Core.GameScene.Menu)
                 return m_MenuLobbyVisible;
 
             return false;
         }
 
-        public void OnSceneChanged(CP_SDK.EGenericScene p_Scene)
+        public void OnSceneChanged(Core.GameScene p_Scene)
         {
-            bool l_InSupportedScene = (p_Scene == CP_SDK.EGenericScene.Playing || p_Scene == CP_SDK.EGenericScene.Menu)
+            bool l_InSupportedScene = (p_Scene == Core.GameScene.Playing || p_Scene == Core.GameScene.Menu)
                 && m_LobbyManager != null
                 && m_LobbyManager.IsInLobby;
 
@@ -554,9 +554,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && !SaberModelProvider.IsReady)
             {
-                if (p_Scene == CP_SDK.EGenericScene.Menu)
+                if (p_Scene == Core.GameScene.Menu)
                     SaberModelProvider.Init();
-                else if (p_Scene == CP_SDK.EGenericScene.Playing)
+                else if (p_Scene == Core.GameScene.Playing)
                     SaberModelProvider.TryCaptureFromLoadedObjects();
             }
 
@@ -570,7 +570,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
 
             m_SyncQueued = true;
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 m_SyncQueued = false;
                 SyncLobbyAvatars();
@@ -740,7 +740,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_TemplateLoadInFlight = true;
                 l_Task.ContinueWith(p_CompletedTask =>
                 {
-                    CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                    Core.MainThreadDispatcher.Enqueue(() =>
                     {
                         m_TemplateLoadInFlight = false;
                         if (m_PumpObject == null || p_CompletedTask.IsFaulted || p_CompletedTask.IsCanceled)
@@ -808,7 +808,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             SyncLobbyAvatars();
 
-            bool l_IsMenu = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu;
+            bool l_IsMenu = Core.GameLifecycle.ActiveScene == Core.GameScene.Menu;
             bool l_HideMenuSabers = l_IsMenu && SMConfig.Instance != null && !SMConfig.Instance.ShowSabersInMenu;
 
             for (int l_I = 0; l_I < l_ToRebuild.Count; ++l_I)
@@ -1493,8 +1493,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
             }
 
-            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            if (l_Scene != CP_SDK.EGenericScene.Playing && l_Scene != CP_SDK.EGenericScene.Menu)
+            var l_Scene = Core.GameLifecycle.ActiveScene;
+            if (l_Scene != Core.GameScene.Playing && l_Scene != Core.GameScene.Menu)
             {
                 DeactivateAllPopups();
                 ClearPendingPopups();
@@ -1502,7 +1502,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
             }
 
-            bool l_IsMenu = l_Scene == CP_SDK.EGenericScene.Menu;
+            bool l_IsMenu = l_Scene == Core.GameScene.Menu;
             bool l_ShowAvatarsCfg = SMConfig.Instance != null && SMConfig.Instance.ShowAvatars;
             bool l_RenderVisible = ShouldRenderAvatars();
 
@@ -2028,7 +2028,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 l_DiscRenderer.sharedMaterial = m_PodiumBaseMaterial;
             ConfigureNoShadowRenderer(l_DiscRenderer);
 
-            Color l_InitialRingColor = ResolvePodiumColor(p_Member, CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu);
+            Color l_InitialRingColor = ResolvePodiumColor(p_Member, Core.GameLifecycle.ActiveScene == Core.GameScene.Menu);
             p_Avatar.PodiumBaseColor = l_InitialRingColor;
             p_Avatar.PodiumIsFailed = p_Member.Failed || p_Member.Quit;
             p_Avatar.PodiumRingMat = CreatePodiumRingMat(l_InitialRingColor);
@@ -2109,7 +2109,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             p_Avatar.NameTagBackdrop = l_BackdropObj.transform;
             p_Avatar.NameTag = l_TMP;
 
-            UpdateAvatarNameTagIfDirty(p_Avatar, p_Member, CP_SDK.ChatPlexSDK.ActiveGenericScene, true);
+            UpdateAvatarNameTagIfDirty(p_Avatar, p_Member, Core.GameLifecycle.ActiveScene, true);
         }
 
         private GameObject CreateHandObject(string p_Name, Transform p_Parent, Material p_HandMat, out Renderer p_PalmRenderer)
@@ -2247,7 +2247,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
         }
 
-        private string FormatNameTag(LobbyMemberState p_Member, CP_SDK.EGenericScene p_Scene)
+        private string FormatNameTag(LobbyMemberState p_Member, Core.GameScene p_Scene)
         {
             string l_SafeName = UI.ScoreFormatHelper.EscapeTMP(p_Member.Name);
             string l_DiffBadge = string.Empty;
@@ -2258,7 +2258,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     l_DiffBadge = $" <color=#A5D8FF>[{l_Diff}]</color>";
             }
 
-            if (p_Scene == CP_SDK.EGenericScene.Menu)
+            if (p_Scene == Core.GameScene.Menu)
             {
                 string l_HostPrefix = p_Member.IsHost ? "<color=#FFD700>[HOST]</color> " : string.Empty;
                 string l_Tag;
@@ -2311,7 +2311,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             return l_Bits;
         }
 
-        private void UpdateAvatarNameTagIfDirty(RemoteAvatar p_Avatar, LobbyMemberState p_Member, CP_SDK.EGenericScene p_Scene, bool p_Force)
+        private void UpdateAvatarNameTagIfDirty(RemoteAvatar p_Avatar, LobbyMemberState p_Member, Core.GameScene p_Scene, bool p_Force)
         {
             if (p_Avatar == null || p_Avatar.NameTag == null || p_Member == null)
                 return;
@@ -2447,8 +2447,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void ApplyAvatarStateAndSkinsImmediate(IReadOnlyList<LobbyMemberState> p_AllMembers, bool p_IncludeSkins)
         {
-            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            bool l_IsMenu = l_Scene == CP_SDK.EGenericScene.Menu;
+            var l_Scene = Core.GameLifecycle.ActiveScene;
+            bool l_IsMenu = l_Scene == Core.GameScene.Menu;
 
             // Compute #1 leader across ALL active participants (including local player!)
             ulong l_NewLeaderId = 0;
@@ -2699,7 +2699,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (p_Member == null || !SMConfig.Instance.ShowAvatarPopups)
                 return;
 
-            if (CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Playing)
+            if (Core.GameLifecycle.ActiveScene != Core.GameScene.Playing)
                 return;
 
             ulong l_SteamId = p_Member.SteamId.m_SteamID;
@@ -2804,7 +2804,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     m_PendingPopupCount--;
                 }
 
-                if (!SMConfig.Instance.ShowAvatarPopups || CP_SDK.ChatPlexSDK.ActiveGenericScene != CP_SDK.EGenericScene.Playing)
+                if (!SMConfig.Instance.ShowAvatarPopups || Core.GameLifecycle.ActiveScene != Core.GameScene.Playing)
                     continue;
 
                 if (!m_Avatars.TryGetValue(l_Item.SteamId, out var l_Avatar) || l_Avatar == null || l_Avatar.VisualHidden || l_Avatar.IsTrackingOnly)
@@ -3093,7 +3093,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
                 if (!l_Avatar.IsTrackingOnly && !l_Avatar.VisualHidden && !l_Avatar.IsSpectated)
                 {
-                    bool l_IsMenu = CP_SDK.ChatPlexSDK.ActiveGenericScene == CP_SDK.EGenericScene.Menu;
+                    bool l_IsMenu = Core.GameLifecycle.ActiveScene == Core.GameScene.Menu;
                     bool l_ShowTrail = !(l_IsMenu && !SMConfig.Instance.ShowSabersInMenu);
                     if (l_Avatar.LeftTrail != null)
                     {
@@ -3284,15 +3284,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 p_Avatar.CrownRoot.SetActive(false);
         }
 
-        private void RefreshSceneReferencesIfNeeded(CP_SDK.EGenericScene p_Scene, float p_Now)
+        private void RefreshSceneReferencesIfNeeded(Core.GameScene p_Scene, float p_Now)
         {
             if (p_Now < m_NextSceneRefLookupTime)
                 return;
 
             bool l_NeedLookup = false;
-            if (p_Scene == CP_SDK.EGenericScene.Playing)
+            if (p_Scene == Core.GameScene.Playing)
                 l_NeedLookup = m_PlayerTransforms == null || !m_PlayerTransforms;
-            else if (p_Scene == CP_SDK.EGenericScene.Menu)
+            else if (p_Scene == Core.GameScene.Menu)
                 l_NeedLookup = m_MenuLeftHand == null || !m_MenuLeftHand.isActiveAndEnabled
                     || m_MenuRightHand == null || !m_MenuRightHand.isActiveAndEnabled
                     || m_MenuCenterAdjust == null || !m_MenuCenterAdjust;
@@ -3308,7 +3308,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (m_CachedMainCamera == null || !m_CachedMainCamera || !m_CachedMainCamera.isActiveAndEnabled)
                 m_CachedMainCamera = Camera.main;
 
-            if (p_Scene == CP_SDK.EGenericScene.Playing)
+            if (p_Scene == Core.GameScene.Playing)
             {
                 if (m_PlayerTransforms == null || !m_PlayerTransforms)
                 {
@@ -3325,7 +3325,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         m_PlayerTransforms = l_Found[0];
                 }
             }
-            else if (p_Scene == CP_SDK.EGenericScene.Menu)
+            else if (p_Scene == Core.GameScene.Menu)
             {
                 if (m_MenuLeftHand == null || !m_MenuLeftHand.isActiveAndEnabled
                     || m_MenuRightHand == null || !m_MenuRightHand.isActiveAndEnabled)
@@ -3375,8 +3375,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (!m_IsPlaying)
                 return;
 
-            var l_Scene = CP_SDK.ChatPlexSDK.ActiveGenericScene;
-            bool l_IsMenu = l_Scene == CP_SDK.EGenericScene.Menu;
+            var l_Scene = Core.GameLifecycle.ActiveScene;
+            bool l_IsMenu = l_Scene == Core.GameScene.Menu;
             if (l_IsMenu && !m_MenuLobbyVisible)
                 return;
 

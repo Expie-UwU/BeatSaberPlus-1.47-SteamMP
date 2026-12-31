@@ -86,7 +86,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         internal static void NotifySongsLoaded()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            Core.MainThreadDispatcher.Enqueue(() =>
             {
                 var l_Handlers = s_OnSongsLoaded;
                 if (l_Handlers == null)

@@ -1,4 +1,5 @@
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using System;
 using TMPro;
 using UnityEngine;
@@ -8,69 +9,69 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// <summary>
     /// Left-panel settings view with unified top tabs, EN/RU switcher, HUD, avatars, spectator comfort, and audio rules.
     /// </summary>
-    internal sealed class LobbySettingsView : CP_SDK.UI.ViewController<LobbySettingsView>
+    internal sealed class LobbySettingsView : SteamMPViewController
     {
         private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 1.0f);
         private static readonly Color s_InactiveBg = new Color(0.16f, 0.19f, 0.26f, 0.92f);
 
         private LeftPanelTabsStrip m_Tabs;
 
-        private XUIText m_LangLabelText;
-        private XUISecondaryButton m_LangEnBtn;
-        private XUISecondaryButton m_LangRuBtn;
+        private UIText m_LangLabelText;
+        private UISecondaryButton m_LangEnBtn;
+        private UISecondaryButton m_LangRuBtn;
 
-        private XUIText m_ShowInGameHUDLabel;
-        private XUIText m_CompactHUDLabel;
-        private XUIText m_ShowAvatarsLabel;
-        private XUIText m_ShowNameTagsLabel;
-        private XUIText m_ShowPodiumsLabel;
-        private XUIText m_ShowLeaderCrownLabel;
-        private XUIText m_NonBlockingPauseLabel;
+        private UIText m_ShowInGameHUDLabel;
+        private UIText m_CompactHUDLabel;
+        private UIText m_ShowAvatarsLabel;
+        private UIText m_ShowNameTagsLabel;
+        private UIText m_ShowPodiumsLabel;
+        private UIText m_ShowLeaderCrownLabel;
+        private UIText m_NonBlockingPauseLabel;
 
-        private XUIText m_ShowSabersInMenuLabel;
-        private XUIText m_ShowAvatarPopupsLabel;
-        private XUIText m_ComfortSnapLabel;
-        private XUIText m_SoundCuesLabel;
-        private XUIText m_ClientSongPickLabel;
-        private XUIText m_ReplaceOnlineLabel;
-        private XUIText m_UseRealSabersLabel;
+        private UIText m_ShowSabersInMenuLabel;
+        private UIText m_ShowAvatarPopupsLabel;
+        private UIText m_ComfortSnapLabel;
+        private UIText m_SoundCuesLabel;
+        private UIText m_ClientSongPickLabel;
+        private UIText m_ReplaceOnlineLabel;
+        private UIText m_UseRealSabersLabel;
 
-        private XUIText m_MaxPlayersLabel;
-        private XUIText m_HUDScaleLabel;
-        private XUIText m_HUDOpacityLabel;
-        private XUIText m_FooterText;
+        private UIText m_MaxPlayersLabel;
+        private UIText m_HUDScaleLabel;
+        private UIText m_HUDOpacityLabel;
+        private UIText m_FooterText;
 
-        private XUIToggle m_ShowInGameHUDToggle;
-        private XUIToggle m_CompactHUDToggle;
-        private XUIToggle m_ShowAvatarsToggle;
-        private XUIToggle m_ShowNameTagsToggle;
-        private XUIToggle m_ShowPodiumsToggle;
-        private XUIToggle m_ShowLeaderCrownToggle;
-        private XUIToggle m_NonBlockingPauseToggle;
+        private UIToggle m_ShowInGameHUDToggle;
+        private UIToggle m_CompactHUDToggle;
+        private UIToggle m_ShowAvatarsToggle;
+        private UIToggle m_ShowNameTagsToggle;
+        private UIToggle m_ShowPodiumsToggle;
+        private UIToggle m_ShowLeaderCrownToggle;
+        private UIToggle m_NonBlockingPauseToggle;
 
-        private XUIToggle m_ShowSabersInMenuToggle;
-        private XUIToggle m_ShowAvatarPopupsToggle;
-        private XUIToggle m_ComfortSnapSpectatorToggle;
-        private XUIToggle m_EnableSoundCuesToggle;
-        private XUIToggle m_AllowClientSongSelectToggle;
-        private XUIToggle m_ReplaceOnlineButtonToggle;
-        private XUIToggle m_UseRealSabersToggle;
+        private UIToggle m_ShowSabersInMenuToggle;
+        private UIToggle m_ShowAvatarPopupsToggle;
+        private UIToggle m_ComfortSnapSpectatorToggle;
+        private UIToggle m_EnableSoundCuesToggle;
+        private UIToggle m_AllowClientSongSelectToggle;
+        private UIToggle m_ReplaceOnlineButtonToggle;
+        private UIToggle m_UseRealSabersToggle;
 
-        private XUISlider m_MaxPlayersSlider;
-        private XUISlider m_HUDScaleSlider;
-        private XUISlider m_HUDOpacitySlider;
+        private UISlider m_MaxPlayersSlider;
+        private UISlider m_HUDScaleSlider;
+        private UISlider m_HUDOpacitySlider;
 
         private bool m_PreventChanges;
 
-        private static XUIHLayout MakeToggleRow(
+        private static UIHLayout MakeToggleRow(
             string p_Label,
             bool p_Initial,
-            ref XUIText p_LabelBind,
-            ref XUIToggle p_Bind,
+            ref UIText p_LabelBind,
+            ref UIToggle p_Bind,
             Action<bool> p_OnChanged)
-            => XUIHLayout.Make(
-                XUIVLayout.Make(
-                    XUIText.Make(p_Label)
+            => UIHLayout.Make(
+                UIVLayout.Make(
+                    UIText.Make(p_Label)
                         .SetAlign(TextAlignmentOptions.MidlineLeft)
                         .SetFontSize(2.65f)
                         .Bind(ref p_LabelBind)
@@ -78,7 +79,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(33f)
                 .SetPadding(0),
 
-                XUIToggle.Make()
+                UIToggle.Make()
                     .SetValue(p_Initial, false)
                     .OnValueChanged(p_OnChanged)
                     .Bind(ref p_Bind)
@@ -87,7 +88,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             .SetPadding(0)
             .SetSpacing(1f);
 
-        private static XUIHLayout MakeSliderRow(
+        private static UIHLayout MakeSliderRow(
             string p_Label,
             float p_Min,
             float p_Max,
@@ -95,12 +96,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             bool p_IsInteger,
             float p_Initial,
             Func<float, string> p_Formatter,
-            ref XUIText p_LabelBind,
-            ref XUISlider p_Bind,
+            ref UIText p_LabelBind,
+            ref UISlider p_Bind,
             Action<float> p_OnChanged)
-            => XUIHLayout.Make(
-                XUIVLayout.Make(
-                    XUIText.Make(p_Label)
+            => UIHLayout.Make(
+                UIVLayout.Make(
+                    UIText.Make(p_Label)
                         .SetAlign(TextAlignmentOptions.MidlineLeft)
                         .SetFontSize(2.7f)
                         .Bind(ref p_LabelBind)
@@ -108,7 +109,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(30f)
                 .SetPadding(0),
 
-                XUISlider.Make()
+                UISlider.Make()
                     .SetMinValue(p_Min)
                     .SetMaxValue(p_Max)
                     .SetIncrements(p_Increment)
@@ -127,12 +128,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_Cfg = SMConfig.Instance;
             m_Tabs = LeftPanelTabsStrip.Build(SteamMultiplayer.ELeftPanelMode.Settings, out var l_TabsLayout);
 
-            Templates.FullRectLayout(
+            UITemplates.FullRectLayout(
                 l_TabsLayout,
 
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
-                        XUIText.Make("Language / Язык")
+                UIHLayout.Make(
+                    UIVLayout.Make(
+                        UIText.Make("Language / Язык")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(2.75f)
                             .Bind(ref m_LangLabelText)
@@ -140,13 +141,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetWidth(54f)
                     .SetPadding(0),
 
-                    XUISecondaryButton.Make("English", () => SMLoc.SetLanguage("en"))
+                    UISecondaryButton.Make("English", () => SMLoc.SetLanguage("en"))
                         .SetFontSize(2.6f)
                         .SetWidth(24f)
                         .SetHeight(4.8f)
                         .Bind(ref m_LangEnBtn),
 
-                    XUISecondaryButton.Make("Русский", () => SMLoc.SetLanguage("ru"))
+                    UISecondaryButton.Make("Русский", () => SMLoc.SetLanguage("ru"))
                         .SetFontSize(2.6f)
                         .SetWidth(24f)
                         .SetHeight(4.8f)
@@ -157,8 +158,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetSpacing(2f)
                 .SetBackground(true, new Color(0.08f, 0.12f, 0.22f, 0.72f), true),
 
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
+                UIHLayout.Make(
+                    UIVLayout.Make(
                         MakeToggleRow("In-Game HUD",      l_Cfg.ShowInGameHUD,        ref m_ShowInGameHUDLabel,    ref m_ShowInGameHUDToggle,        _ => OnSettingChanged()),
                         MakeToggleRow("Compact HUD",      l_Cfg.CompactHUD,           ref m_CompactHUDLabel,       ref m_CompactHUDToggle,           _ => OnSettingChanged()),
                         MakeToggleRow("3D Avatars",       l_Cfg.ShowAvatars,          ref m_ShowAvatarsLabel,      ref m_ShowAvatarsToggle,          _ => OnSettingChanged()),
@@ -171,7 +172,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetPadding(1)
                     .SetSpacing(0.38f),
 
-                    XUIVLayout.Make(
+                    UIVLayout.Make(
                         MakeToggleRow("Sabers in Menu",   l_Cfg.ShowSabersInMenu,     ref m_ShowSabersInMenuLabel, ref m_ShowSabersInMenuToggle,     _ => OnSettingChanged()),
                         MakeToggleRow("3D FX Popups",     l_Cfg.ShowAvatarPopups,     ref m_ShowAvatarPopupsLabel, ref m_ShowAvatarPopupsToggle,     _ => OnSettingChanged()),
                         MakeToggleRow("Spectator Snap",   l_Cfg.ComfortSnapSpectator, ref m_ComfortSnapLabel,      ref m_ComfortSnapSpectatorToggle, _ => OnSettingChanged()),
@@ -189,7 +190,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetSpacing(1.5f)
                 .SetBackground(true, new Color(0.08f, 0.11f, 0.19f, 0.65f), true),
 
-                XUIVLayout.Make(
+                UIVLayout.Make(
                     MakeSliderRow(
                         "Max Players",
                         2f, 16f, 1f, true,
@@ -223,7 +224,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetSpacing(0.9f)
                 .SetBackground(true, new Color(0.08f, 0.11f, 0.19f, 0.65f), true),
 
-                XUIText.Make("")
+                UIText.Make("")
                     .SetAlign(TextAlignmentOptions.Center)
                     .SetFontSize(2.35f)
                     .SetColor(new Color(0.8f, 0.85f, 0.95f, 0.85f))
@@ -255,7 +256,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshUI()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_ShowInGameHUDToggle == null || m_ShowInGameHUDToggle.Element == null)
                     return;

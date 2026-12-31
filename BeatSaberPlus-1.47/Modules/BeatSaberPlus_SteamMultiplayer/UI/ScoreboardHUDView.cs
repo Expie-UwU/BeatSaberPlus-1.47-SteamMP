@@ -1,4 +1,5 @@
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using Steamworks;
 using System;
 using System.Collections.Generic;
@@ -13,7 +14,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// Floating in-game scoreboard HUD using 7 pooled rank-row cards with horizontal progress fill bars.
     /// Zero per-frame heap churn when throttled at 10 Hz with dirty-checking.
     /// </summary>
-    internal sealed class ScoreboardHUDView : CP_SDK.UI.ViewController<ScoreboardHUDView>
+    internal sealed class ScoreboardHUDView : SteamMPViewController
     {
         private const long MinRefreshIntervalTicks = 100 * TimeSpan.TicksPerMillisecond; // 10 Hz
         private const int MaxTopRows = 6;
@@ -26,9 +27,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private sealed class HudRowCard
         {
-            public XUIHLayout Root;
-            public XUIHLayout FillBar;
-            public XUIText Text;
+            public UIHLayout Root;
+            public UIHLayout FillBar;
+            public UIText Text;
             public string LastText;
             public bool LastIsLocal;
             public float LastFill = -1f;
@@ -36,8 +37,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         }
 
         private readonly HudRowCard[] m_Rows = new HudRowCard[MaxPooledRows];
-        private XUIText m_HeaderText;
-        private XUIText m_EmptyText;
+        private UIText m_HeaderText;
+        private UIText m_EmptyText;
 
         private long m_LastRefreshTicks;
         private string m_LastHeaderText;
@@ -45,11 +46,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         protected override sealed void OnViewCreation()
         {
-            var l_Items = new List<IXUIElement>(MaxPooledRows + 2)
+            var l_Items = new List<IUIElement>(MaxPooledRows + 2)
             {
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
-                        XUIText.Make("Steam Multiplayer")
+                UIHLayout.Make(
+                    UIVLayout.Make(
+                        UIText.Make("Steam Multiplayer")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(3.8f)
                             .Bind(ref m_HeaderText)
@@ -61,7 +62,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetPadding(1)
                 .SetBackground(true, new Color(0.08f, 0.16f, 0.28f, 0.82f), true),
 
-                XUIText.Make("Waiting for active players...")
+                UIText.Make("Waiting for active players...")
                     .SetAlign(TextAlignmentOptions.Center)
                     .SetFontSize(2.8f)
                     .Bind(ref m_EmptyText)
@@ -73,8 +74,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_Rows[l_I] = l_Card;
 
                 l_Items.Add(
-                    XUIHLayout.Make(
-                        XUIHLayout.Make()
+                    UIHLayout.Make(
+                        UIHLayout.Make()
                             .SetWidth(92f)
                             .SetHeight(4.0f)
                             .SetPadding(0)
@@ -96,8 +97,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             })
                             .Bind(ref l_Card.FillBar),
 
-                        XUIVLayout.Make(
-                            XUIText.Make("")
+                        UIVLayout.Make(
+                            UIText.Make("")
                                 .SetAlign(TextAlignmentOptions.MidlineLeft)
                                 .SetFontSize(SMConfig.Instance.CompactHUD ? 2.65f : 3.05f)
                                 .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -116,7 +117,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 );
             }
 
-            Templates.FullRectLayout(l_Items.ToArray())
+            UITemplates.FullRectLayout(l_Items.ToArray())
                 .SetSpacing(0.65f)
                 .SetPadding(2)
                 .BuildUI(transform);
@@ -196,7 +197,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (p_Force || l_HeaderStr != m_LastHeaderText)
             {
                 m_LastHeaderText = l_HeaderStr;
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                MainThreadDispatcher.Enqueue(() =>
                 {
                     if (m_HeaderText != null && m_HeaderText.Element != null)
                         m_HeaderText.SetText(l_HeaderStr);
@@ -205,7 +206,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             if (l_Total == 0)
             {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                MainThreadDispatcher.Enqueue(() =>
                 {
                     m_EmptyText?.SetActive(true);
                     m_EmptyText?.SetText(SMLoc.Pick("Waiting for active players...", "Ожидание активных игроков..."));
@@ -267,7 +268,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 l_Updates[l_D] = (true, l_RowText, l_IsLocal, l_Fill);
             }
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 m_EmptyText?.SetActive(false);
 

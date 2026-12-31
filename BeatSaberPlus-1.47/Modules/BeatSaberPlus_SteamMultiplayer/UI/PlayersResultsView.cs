@@ -1,7 +1,6 @@
 using ChatPlexMod_SteamMultiplayer.Network;
-using CP_SDK.UI;
-using CP_SDK.UI.Data;
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using Steamworks;
 using System;
 using System.Collections.Generic;
@@ -17,7 +16,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// Right-panel view with colored status edge strips, real Steam avatars, [OLD VER]/[REQ!] badges,
     /// and Top-3 highlighted Last Match / Session standings.
     /// </summary>
-    internal sealed class PlayersResultsView : CP_SDK.UI.ViewController<PlayersResultsView>
+    internal sealed class PlayersResultsView : SteamMPViewController
     {
         private const int MaxPlayerRows = 16;
 
@@ -34,23 +33,23 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private sealed class PlayerRow
         {
-            public XUIHLayout Root;
-            public XUIHLayout EdgeStrip;
-            public XUIImage Avatar;
-            public XUIText InfoText;
-            public XUISecondaryButton HideBtn;
-            public XUISecondaryButton KickBtn;
+            public UIHLayout Root;
+            public UIHLayout EdgeStrip;
+            public UIImage Avatar;
+            public UIText InfoText;
+            public UISecondaryButton HideBtn;
+            public UISecondaryButton KickBtn;
             public ulong SteamId;
             public string Name;
         }
 
         private readonly PlayerRow[] m_PlayerRows = new PlayerRow[MaxPlayerRows];
-        private XUIText m_HeaderText;
-        private XUIText m_EmptyPlayersText;
-        private XUISecondaryButton m_LastMatchTabBtn;
-        private XUISecondaryButton m_SessionTabBtn;
-        private XUISecondaryButton m_ResetSessionBtn;
-        private XUIText m_ResultsText;
+        private UIText m_HeaderText;
+        private UIText m_EmptyPlayersText;
+        private UISecondaryButton m_LastMatchTabBtn;
+        private UISecondaryButton m_SessionTabBtn;
+        private UISecondaryButton m_ResetSessionBtn;
+        private UIText m_ResultsText;
 
         private bool m_ShowSessionTab;
         private SteamLobbyManager m_SubscribedLobby;
@@ -58,9 +57,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewCreation()
         {
             var l_DefaultAvatar = SteamAvatarCache.GetFallbackSprite();
-            var l_PlayerItems = new List<IXUIElement>(MaxPlayerRows + 1)
+            var l_PlayerItems = new List<IUIElement>(MaxPlayerRows + 1)
             {
-                XUIText.Make("Not in a lobby.")
+                UIText.Make("Not in a lobby.")
                     .SetAlign(TextAlignmentOptions.TopLeft)
                     .SetFontSize(2.9f)
                     .Bind(ref m_EmptyPlayersText)
@@ -73,21 +72,21 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_PlayerRows[l_Slot] = l_Row;
 
                 // Total row width: Edge(1.4) + Avatar(5.4) + Info(56) + Hide(11.5) + Kick(10.5) + Padding(2) + Spacing(4) = 90.8f <= 96f
-                var l_Layout = XUIHLayout.Make(
-                    XUIHLayout.Make()
+                var l_Layout = UIHLayout.Make(
+                    UIHLayout.Make()
                         .SetWidth(1.4f)
                         .SetHeight(6.2f)
                         .SetPadding(0)
                         .SetBackground(true, s_EdgeReady, false)
                         .Bind(ref l_Row.EdgeStrip),
 
-                    XUIImage.Make(l_DefaultAvatar)
+                    UIImage.Make(l_DefaultAvatar)
                         .SetWidth(5.4f)
                         .SetHeight(5.4f)
                         .Bind(ref l_Row.Avatar),
 
-                    XUIVLayout.Make(
-                        XUIText.Make("")
+                    UIVLayout.Make(
+                        UIText.Make("")
                             .SetAlign(TextAlignmentOptions.MidlineLeft)
                             .SetFontSize(2.35f)
                             .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -97,13 +96,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetWidth(56f)
                     .SetPadding(0),
 
-                    XUISecondaryButton.Make("Hide", () => OnToggleHideClicked(l_Slot))
+                    UISecondaryButton.Make("Hide", () => OnToggleHideClicked(l_Slot))
                         .SetFontSize(2.2f)
                         .SetWidth(11.5f)
                         .SetHeight(4.8f)
                         .Bind(ref l_Row.HideBtn),
 
-                    XUISecondaryButton.Make("Kick", () => OnKickClicked(l_Slot))
+                    UISecondaryButton.Make("Kick", () => OnKickClicked(l_Slot))
                         .SetFontSize(2.2f)
                         .SetWidth(10.5f)
                         .SetHeight(4.8f)
@@ -125,10 +124,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 l_PlayerItems.Add(l_Layout);
             }
 
-            Templates.FullRectLayout(
-                XUIHLayout.Make(
-                    XUIVLayout.Make(
-                        XUIText.Make("Players")
+            UITemplates.FullRectLayout(
+                UIHLayout.Make(
+                    UIVLayout.Make(
+                        UIText.Make("Players")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(3.6f)
                             .Bind(ref m_HeaderText)
@@ -139,22 +138,22 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(92f)
                 .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.85f), true),
 
-                Templates.ScrollableInfos(33f, l_PlayerItems.ToArray()),
+                UITemplates.ScrollableInfos(33f, l_PlayerItems.ToArray()),
 
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("Last Match", () => SetResultsTab(false))
+                UIHLayout.Make(
+                    UISecondaryButton.Make("Last Match", () => SetResultsTab(false))
                         .SetFontSize(2.55f)
                         .SetWidth(35f)
                         .SetHeight(5.2f)
                         .Bind(ref m_LastMatchTabBtn),
 
-                    XUISecondaryButton.Make("Session", () => SetResultsTab(true))
+                    UISecondaryButton.Make("Session", () => SetResultsTab(true))
                         .SetFontSize(2.55f)
                         .SetWidth(29f)
                         .SetHeight(5.2f)
                         .Bind(ref m_SessionTabBtn),
 
-                    XUISecondaryButton.Make("Reset", OnResetSessionClicked)
+                    UISecondaryButton.Make("Reset", OnResetSessionClicked)
                         .SetFontSize(2.45f)
                         .SetWidth(18f)
                         .SetHeight(5.2f)
@@ -164,8 +163,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetPadding(0)
                 .SetSpacing(1.8f),
 
-                Templates.ScrollableInfos(23f,
-                    XUIText.Make("No match finished yet.")
+                UITemplates.ScrollableInfos(23f,
+                    UIText.Make("No match finished yet.")
                         .SetAlign(TextAlignmentOptions.TopLeft)
                         .SetFontSize(2.8f)
                         .Bind(ref m_ResultsText)
@@ -201,7 +200,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void OnSteamAvatarLoaded(ulong p_SteamId)
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 for (int l_I = 0; l_I < MaxPlayerRows; ++l_I)
                 {
@@ -300,7 +299,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RefreshUI()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_EmptyPlayersText == null || m_EmptyPlayersText.Element == null)
                     return;

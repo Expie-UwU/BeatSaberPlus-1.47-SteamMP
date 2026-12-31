@@ -1,17 +1,22 @@
-# SteamMP Suite v1.5.0 — Beat Saber 1.47.0 (Steam P2P Multiplayer & Camera2)
+# SteamMP Multiplayer v1.6.0 & Suite — Beat Saber 1.47.0
 
 **Authors:** Expie-UwU, neon, hydrogen, helium
 
-Open-source Steam P2P multiplayer mod suite and Unity 6 / URP utility port for **Beat Saber 1.47.0**, including a URP-compatible port of **Camera2**.
+Open-source **standalone Steam P2P multiplayer mod** (`SteamMP_Multiplayer` v1.6.0 — **BeatMods / BSManager ready**, zero `ChatPlexSDK_BS` dependency) plus optional Unity 6 / URP utility modules and **Camera2** for **Beat Saber 1.47.0**.
 
-> Based on open-source [BeatSaberPlus](https://github.com/hardcpp/BeatSaberPlus) by **hardcpp** and [Camera2](https://github.com/kinsi55/CS_BeatSaber_Camera2) by **kinsi55**.
+> Utility modules and Camera2 port are based on open-source [BeatSaberPlus](https://github.com/hardcpp/BeatSaberPlus) by **hardcpp** and [Camera2](https://github.com/kinsi55/CS_BeatSaber_Camera2) by **kinsi55**.
 
-## Included Modules
+## Standalone BeatMods-Ready Mod (`SteamMP_Multiplayer` v1.6.0)
+
+| DLL | Version | BeatMods Dependencies | Description |
+| :--- | :--- | :--- | :--- |
+| `SteamMP_Multiplayer.dll` | `1.6.0` | `BSIPA ^4.3.0`, `BeatSaberMarkupLanguage ^1.14.0`, `SongCore ^3.17.0` | Standalone Steam P2P multiplayer: lobbies, 3D avatars, native sabers, BeatSaver auto-download, Free Difficulty/Modifiers, spectator mode, no-desync pause & native BSML menu integration |
+
+### Optional Suite Modules
 
 | DLL | Version | Description |
 | :--- | :--- | :--- |
-| `ChatPlexSDK_BS.dll` | `1.5.0` | Shared **SteamMP Suite** UI & SDK runtime (native BSML `MODS` tab integration) |
-| `SteamMP_Multiplayer.dll` | `1.5.0` | Steam P2P lobbies, avatars, spectator mode, 3-panel lobby UI & hybrid audio |
+| `ChatPlexSDK_BS.dll` | `1.5.0` | Shared runtime for the optional suite modules below (not required by `SteamMP_Multiplayer`) |
 | `SteamMP_GameTweaker.dll` | `1.5.0` | Menu/gameplay tweaks (lights, debris, clash effects, player settings, FPFC escape) |
 | `SteamMP_NoteTweaker.dll` | `1.5.0` | Custom note & bomb visuals, colors, scales and 3D preview (`NoteControllerBase` 1.47.0 fix) |
 | `SteamMP_MenuMusic.dll` | `1.5.0` | Background menu music player with floating controls, dB volume fix & DLC preview timeout |

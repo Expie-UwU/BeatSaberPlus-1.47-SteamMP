@@ -1,4 +1,4 @@
-using CP_SDK.Network;
+using ChatPlexMod_SteamMultiplayer.Core;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Threading;
@@ -6,7 +6,7 @@ using System.Threading;
 namespace ChatPlexMod_SteamMultiplayer.Network
 {
     /// <summary>
-    /// Checks GitHub Releases for newer BeatSaberPlus-1.47-SteamMP versions with caching and backoff.
+    /// Checks GitHub Releases for newer SteamMP versions with caching and backoff.
     /// </summary>
     internal static class GitHubUpdateChecker
     {
@@ -17,7 +17,6 @@ namespace ChatPlexMod_SteamMultiplayer.Network
         private static readonly TimeSpan s_FailureBackoffDuration = TimeSpan.FromSeconds(300); // 5 min
         private static readonly object s_Lock = new object();
 
-        private static WebClientUnity s_Client;
         private static CancellationTokenSource s_Cts;
         private static bool s_InFlight;
         private static bool s_HasSucceeded;
@@ -34,7 +33,6 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
         public static void CheckForUpdatesIfNeeded(bool p_Force = false)
         {
-            WebClientUnity l_Client;
             CancellationToken l_Token;
 
             lock (s_Lock)
@@ -54,29 +52,23 @@ namespace ChatPlexMod_SteamMultiplayer.Network
 
                 s_InFlight = true;
 
-                if (s_Client == null)
-                {
-                    s_Client = new WebClientUnity(string.Empty, TimeSpan.FromSeconds(8), true)
-                    {
-                        MaxRetry = 1
-                    };
-                    s_Client.SetHeader("User-Agent", $"BeatSaberPlus-SteamMP/{SteamLobbyManager.LocalModVersion}");
-                    s_Client.SetHeader("Accept", "application/vnd.github+json");
-                }
-
                 if (s_Cts == null || s_Cts.IsCancellationRequested)
                 {
                     try { s_Cts?.Dispose(); } catch { }
                     s_Cts = new CancellationTokenSource();
                 }
 
-                l_Client = s_Client;
                 l_Token = s_Cts.Token;
             }
 
             try
             {
-                l_Client.GetAsync(LatestReleaseApiUrl, l_Token, OnResponse, true, null);
+                BeatSaverApiClient.GetStringAsync(
+                    LatestReleaseApiUrl,
+                    "application/vnd.github+json",
+                    l_Token,
+                    OnResponse
+                );
             }
             catch (Exception l_Ex)
             {
@@ -90,25 +82,22 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             }
         }
 
-        private static void OnResponse(WebResponse p_Resp)
+        private static void OnResponse(bool p_Success, int p_StatusCode, string p_Body)
         {
             bool l_Notify = false;
 
             try
             {
-                if (p_Resp == null || !p_Resp.IsSuccessStatusCode || string.IsNullOrEmpty(p_Resp.BodyString))
+                if (!p_Success || string.IsNullOrEmpty(p_Body))
                 {
                     lock (s_Lock)
                         s_LastFailureUtc = DateTimeOffset.UtcNow;
 
-                    string l_Reason = p_Resp == null
-                        ? "no response"
-                        : $"HTTP {(int)p_Resp.StatusCode} {p_Resp.ReasonPhrase}";
-                    Logger.Instance?.Warning($"[GitHubUpdateChecker] Update check failed ({l_Reason}).");
+                    Logger.Instance?.Warning($"[GitHubUpdateChecker] Update check failed (HTTP {p_StatusCode}).");
                     return;
                 }
 
-                var l_Json = JObject.Parse(p_Resp.BodyString);
+                var l_Json = JObject.Parse(p_Body);
                 bool l_IsDraft = l_Json.Value<bool?>("draft") ?? false;
                 bool l_IsPrerelease = l_Json.Value<bool?>("prerelease") ?? false;
                 if (l_IsDraft || l_IsPrerelease)
@@ -183,9 +172,7 @@ namespace ChatPlexMod_SteamMultiplayer.Network
             }
 
             if (l_Notify)
-            {
-                CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => OnUpdateStatusChanged?.Invoke());
-            }
+                MainThreadDispatcher.Enqueue(() => OnUpdateStatusChanged?.Invoke());
         }
 
         public static bool TryParseSemVer(string p_Raw, out Version p_Version)

@@ -1,4 +1,5 @@
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using UnityEngine;
 
 namespace ChatPlexMod_SteamMultiplayer.UI
@@ -11,9 +12,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 1.0f);
         private static readonly Color s_InactiveBg = new Color(0.14f, 0.17f, 0.24f, 0.92f);
 
-        private XUISecondaryButton m_ModsBtn;
-        private XUISecondaryButton m_SongsBtn;
-        private XUISecondaryButton m_SettingsBtn;
+        private UISecondaryButton m_ModsBtn;
+        private UISecondaryButton m_SongsBtn;
+        private UISecondaryButton m_SettingsBtn;
         private readonly SteamMultiplayer.ELeftPanelMode m_ActiveMode;
 
         private LeftPanelTabsStrip(SteamMultiplayer.ELeftPanelMode p_ActiveMode)
@@ -21,24 +22,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             m_ActiveMode = p_ActiveMode;
         }
 
-        internal static LeftPanelTabsStrip Build(SteamMultiplayer.ELeftPanelMode p_ActiveMode, out XUIHLayout p_Layout)
+        internal static LeftPanelTabsStrip Build(SteamMultiplayer.ELeftPanelMode p_ActiveMode, out UIHLayout p_Layout)
         {
             var l_Strip = new LeftPanelTabsStrip(p_ActiveMode);
 
-            p_Layout = XUIHLayout.Make(
-                XUISecondaryButton.Make("Modifiers", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.Modifiers))
+            p_Layout = UIHLayout.Make(
+                UISecondaryButton.Make("Modifiers", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.Modifiers))
                     .SetFontSize(2.65f)
                     .SetWidth(35f)
                     .SetHeight(5.4f)
                     .Bind(ref l_Strip.m_ModsBtn),
 
-                XUISecondaryButton.Make("Quick Songs", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.QuickSongs))
+                UISecondaryButton.Make("Quick Songs", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.QuickSongs))
                     .SetFontSize(2.65f)
                     .SetWidth(35f)
                     .SetHeight(5.4f)
                     .Bind(ref l_Strip.m_SongsBtn),
 
-                XUISecondaryButton.Make("Settings", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.Settings))
+                UISecondaryButton.Make("Settings", () => SteamMultiplayer.Instance?.SetLeftPanelMode(SteamMultiplayer.ELeftPanelMode.Settings))
                     .SetFontSize(2.65f)
                     .SetWidth(35f)
                     .SetHeight(5.4f)

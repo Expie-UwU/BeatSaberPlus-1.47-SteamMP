@@ -1,4 +1,5 @@
-using CP_SDK.XUI;
+using ChatPlexMod_SteamMultiplayer.Core;
+using ChatPlexMod_SteamMultiplayer.UI.Toolkit;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,7 +14,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// <summary>
     /// Left-panel quick song browser with unified tabs, All/Custom/Recent filters, cover art cards, and difficulty chips.
     /// </summary>
-    internal sealed class SongListView : CP_SDK.UI.ViewController<SongListView>
+    internal sealed class SongListView : SteamMPViewController
     {
         private const int PageSize = 5;
 
@@ -31,10 +32,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private sealed class SongCardSlot
         {
-            public XUIHLayout Root;
-            public XUIImage Cover;
-            public XUIText InfoText;
-            public XUISecondaryButton PickBtn;
+            public UIHLayout Root;
+            public UIImage Cover;
+            public UIText InfoText;
+            public UISecondaryButton PickBtn;
             public string BoundLevelId;
             public int RequestSeq;
         }
@@ -44,17 +45,17 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private readonly SongCardSlot[] m_Slots = new SongCardSlot[PageSize];
 
         private LeftPanelTabsStrip m_Tabs;
-        private XUITextInput m_SearchInput;
-        private XUISecondaryButton m_RefreshBtn;
-        private XUISecondaryButton m_RandomBtn;
+        private UITextInput m_SearchInput;
+        private UISecondaryButton m_RefreshBtn;
+        private UISecondaryButton m_RandomBtn;
 
-        private XUISecondaryButton m_AllFilterBtn;
-        private XUISecondaryButton m_CustomFilterBtn;
-        private XUISecondaryButton m_RecentFilterBtn;
+        private UISecondaryButton m_AllFilterBtn;
+        private UISecondaryButton m_CustomFilterBtn;
+        private UISecondaryButton m_RecentFilterBtn;
 
-        private XUIText m_PageText;
-        private XUISecondaryButton m_PrevBtn;
-        private XUISecondaryButton m_NextBtn;
+        private UIText m_PageText;
+        private UISecondaryButton m_PrevBtn;
+        private UISecondaryButton m_NextBtn;
 
         private string m_SearchQuery = string.Empty;
         private ESongFilter m_Filter = ESongFilter.All;
@@ -66,12 +67,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         {
             m_Tabs = LeftPanelTabsStrip.Build(SteamMultiplayer.ELeftPanelMode.QuickSongs, out var l_TabsLayout);
 
-            var l_Rows = new List<IXUIElement>
+            var l_Rows = new List<IUIElement>
             {
                 l_TabsLayout,
 
-                XUIHLayout.Make(
-                    XUITextInput.Make("Search song...")
+                UIHLayout.Make(
+                    UITextInput.Make("Search song...")
                         .OnValueChanged(OnSearchChanged)
                         .OnReady(x =>
                         {
@@ -84,13 +85,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         })
                         .Bind(ref m_SearchInput),
 
-                    XUISecondaryButton.Make("Refresh", RefreshCatalog)
+                    UISecondaryButton.Make("Refresh", RefreshCatalog)
                         .SetFontSize(2.5f)
                         .SetWidth(19f)
                         .SetHeight(5.4f)
                         .Bind(ref m_RefreshBtn),
 
-                    XUISecondaryButton.Make("Random", OnRandomClicked)
+                    UISecondaryButton.Make("Random", OnRandomClicked)
                         .SetFontSize(2.5f)
                         .SetWidth(19f)
                         .SetHeight(5.4f)
@@ -105,20 +106,20 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         x.CSizeFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
                 }),
 
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("All", () => SetFilter(ESongFilter.All))
+                UIHLayout.Make(
+                    UISecondaryButton.Make("All", () => SetFilter(ESongFilter.All))
                         .SetFontSize(2.55f)
                         .SetWidth(34f)
                         .SetHeight(4.8f)
                         .Bind(ref m_AllFilterBtn),
 
-                    XUISecondaryButton.Make("Custom", () => SetFilter(ESongFilter.Custom))
+                    UISecondaryButton.Make("Custom", () => SetFilter(ESongFilter.Custom))
                         .SetFontSize(2.55f)
                         .SetWidth(34f)
                         .SetHeight(4.8f)
                         .Bind(ref m_CustomFilterBtn),
 
-                    XUISecondaryButton.Make("Recent", () => SetFilter(ESongFilter.Recent))
+                    UISecondaryButton.Make("Recent", () => SetFilter(ESongFilter.Recent))
                         .SetFontSize(2.55f)
                         .SetWidth(34f)
                         .SetHeight(4.8f)
@@ -129,7 +130,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetSpacing(2f)
             };
 
-            var l_DefaultCover = CP_SDK_BS.Game.Levels.GetDefaultPackCover();
+            var l_DefaultCover = LevelHelper.GetDefaultPackCover();
             for (int l_I = 0; l_I < PageSize; ++l_I)
             {
                 int l_SlotIdx = l_I;
@@ -138,14 +139,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 // Row width: Cover(7.4) + Info(77) + Pick(17) + Padding(2) + Spacing(3) = 106.4f <= 110f
                 l_Rows.Add(
-                    XUIHLayout.Make(
-                        XUIImage.Make(l_DefaultCover)
+                    UIHLayout.Make(
+                        UIImage.Make(l_DefaultCover)
                             .SetWidth(7.4f)
                             .SetHeight(7.4f)
                             .Bind(ref l_Slot.Cover),
 
-                        XUIVLayout.Make(
-                            XUIText.Make("")
+                        UIVLayout.Make(
+                            UIText.Make("")
                                 .SetAlign(TextAlignmentOptions.MidlineLeft)
                                 .SetFontSize(2.45f)
                                 .SetOverflowMode(TextOverflowModes.Ellipsis)
@@ -155,7 +156,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .SetWidth(77f)
                         .SetPadding(0),
 
-                        XUISecondaryButton.Make("Pick", () => OnSongSlotClicked(l_SlotIdx))
+                        UISecondaryButton.Make("Pick", () => OnSongSlotClicked(l_SlotIdx))
                             .SetFontSize(2.45f)
                             .SetWidth(17f)
                             .SetHeight(6.0f)
@@ -176,23 +177,23 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             }
 
             l_Rows.Add(
-                XUIHLayout.Make(
-                    XUISecondaryButton.Make("<", () => ChangePage(-1)).SetWidth(14f).SetHeight(5.2f).Bind(ref m_PrevBtn),
-                    XUIVLayout.Make(
-                        XUIText.Make("Page 1 / 1")
+                UIHLayout.Make(
+                    UISecondaryButton.Make("<", () => ChangePage(-1)).SetWidth(14f).SetHeight(5.2f).Bind(ref m_PrevBtn),
+                    UIVLayout.Make(
+                        UIText.Make("Page 1 / 1")
                             .SetAlign(TextAlignmentOptions.Center)
                             .SetFontSize(2.9f)
                             .Bind(ref m_PageText)
                     )
                     .SetWidth(42f)
                     .SetPadding(0),
-                    XUISecondaryButton.Make(">", () => ChangePage(1)).SetWidth(14f).SetHeight(5.2f).Bind(ref m_NextBtn)
+                    UISecondaryButton.Make(">", () => ChangePage(1)).SetWidth(14f).SetHeight(5.2f).Bind(ref m_NextBtn)
                 )
                 .SetPadding(0)
                 .SetSpacing(2f)
             );
 
-            Templates.FullRectLayout(l_Rows.ToArray())
+            UITemplates.FullRectLayout(l_Rows.ToArray())
                 .SetSpacing(0.95f)
                 .SetPadding(2)
                 .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
@@ -222,7 +223,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void OnLanguageChanged()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 RefreshLocalization();
                 RenderPage();
@@ -283,7 +284,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 return;
             }
 
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (this && isActiveAndEnabled)
                     RefreshCatalog();
@@ -339,8 +340,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 if (m_AllLevels.Count == 0)
                 {
-                    var l_LevelsField = typeof(CP_SDK_BS.Game.Levels).GetField("m_BeatmapLevelsModel", BindingFlags.Static | BindingFlags.NonPublic);
-                    var l_FallbackModel = l_LevelsField?.GetValue(null) as BeatmapLevelsModel;
+                    var l_FallbackModel = LevelHelper.GetLevelsModel();
                     CollectFromLevelsModel(l_FallbackModel, l_Seen);
                 }
 
@@ -348,7 +348,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 {
                     var l_SelectedId = SteamMultiplayer.Instance?.LobbyManager?.SelectedSong?.LevelId;
                     if (!string.IsNullOrEmpty(l_SelectedId)
-                        && CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_SelectedId, out var l_SelLvl, true)
+                        && LevelHelper.TryGetBeatmapLevel(l_SelectedId, out var l_SelLvl)
                         && l_SelLvl != null
                         && l_Seen.Add(l_SelLvl.levelID))
                     {
@@ -364,7 +364,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             if (string.IsNullOrEmpty(l_Key.levelId) || l_Seen.Contains(l_Key.levelId))
                                 continue;
 
-                            if (CP_SDK_BS.Game.Levels.TryGetBeatmapLevelForLevelID(l_Key.levelId, out var l_Lvl, true)
+                            if (LevelHelper.TryGetBeatmapLevel(l_Key.levelId, out var l_Lvl)
                                 && l_Lvl != null
                                 && l_Seen.Add(l_Lvl.levelID))
                             {
@@ -468,7 +468,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         public void RenderPage()
         {
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+            MainThreadDispatcher.Enqueue(() =>
             {
                 if (m_PageText == null || m_PageText.Element == null)
                     return;
@@ -476,7 +476,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
                 bool l_CanPick = l_Lobby != null && l_Lobby.IsInLobby && (l_Lobby.IsHost || SMConfig.Instance.AllowClientSongSelect);
                 string l_SelectedId = l_Lobby?.SelectedSong?.LevelId ?? string.Empty;
-                var l_DefaultCover = CP_SDK_BS.Game.Levels.GetDefaultPackCover();
+                var l_DefaultCover = LevelHelper.GetDefaultPackCover();
 
                 int l_TotalPages = Math.Max(1, (m_Filtered.Count + PageSize - 1) / PageSize);
                 if (m_PageIndex >= l_TotalPages)
@@ -539,9 +539,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         int l_Req = ++l_Slot.RequestSeq;
                         l_Slot.Cover?.SetSprite(l_DefaultCover);
 
-                        CP_SDK_BS.Game.Levels.TryLoadBeatmapLevelCoverAsync(l_Lvl, (p_Ok, p_Sprite) =>
+                        LevelHelper.TryLoadCoverAsync(l_Lvl, (p_Ok, p_Sprite) =>
                         {
-                            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() =>
+                            MainThreadDispatcher.Enqueue(() =>
                             {
                                 if (l_Slot.RequestSeq == l_Req && p_Ok && p_Sprite != null && l_Slot.Cover != null)
                                     l_Slot.Cover.SetSprite(p_Sprite);

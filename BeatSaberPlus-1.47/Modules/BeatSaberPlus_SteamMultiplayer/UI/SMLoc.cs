@@ -25,7 +25,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             SMConfig.Instance.Language = l_Normalized;
             SMConfig.Instance.Save();
-            CP_SDK.Unity.MTMainThreadInvoker.Enqueue(() => OnLanguageChanged?.Invoke());
+            Core.MainThreadDispatcher.Enqueue(() => OnLanguageChanged?.Invoke());
         }
 
         internal static void ToggleLanguage()
