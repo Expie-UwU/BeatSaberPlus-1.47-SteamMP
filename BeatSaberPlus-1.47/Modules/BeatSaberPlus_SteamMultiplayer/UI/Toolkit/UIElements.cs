@@ -315,12 +315,15 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 l_RT.offsetMax = Vector2.zero;
             }
 
+            bool l_ParentHasLayout = p_Parent != null && p_Parent.GetComponent<LayoutGroup>() != null;
+            bool l_Unconstrained = m_FullRect || l_ParentHasLayout;
+
             var l_Comp = l_Go.AddComponent<UILayoutComponent>();
             l_Comp.RTransform = l_RT;
             l_Comp.LElement = l_Go.AddComponent<LayoutElement>();
             l_Comp.CSizeFitter = l_Go.AddComponent<ContentSizeFitter>();
-            l_Comp.CSizeFitter.horizontalFit = m_FullRect ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
-            l_Comp.CSizeFitter.verticalFit = m_FullRect ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.horizontalFit = l_Unconstrained ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.verticalFit = l_Unconstrained ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
 
             var l_VLG = l_Go.AddComponent<VerticalLayoutGroup>();
             l_VLG.padding = m_Padding;
@@ -355,12 +358,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             var l_Go = new GameObject("SteamMP_HLayout", typeof(RectTransform));
             l_Go.transform.SetParent(p_Parent, false);
 
+            bool l_ParentHasLayout = p_Parent != null && p_Parent.GetComponent<LayoutGroup>() != null;
             var l_Comp = l_Go.AddComponent<UILayoutComponent>();
             l_Comp.RTransform = l_Go.GetComponent<RectTransform>();
             l_Comp.LElement = l_Go.AddComponent<LayoutElement>();
             l_Comp.CSizeFitter = l_Go.AddComponent<ContentSizeFitter>();
-            l_Comp.CSizeFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            l_Comp.CSizeFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.horizontalFit = l_ParentHasLayout ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.verticalFit = l_ParentHasLayout ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
 
             var l_HLG = l_Go.AddComponent<HorizontalLayoutGroup>();
             l_HLG.padding = m_Padding;
@@ -407,12 +411,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             var l_Go = new GameObject("SteamMP_GLayout", typeof(RectTransform));
             l_Go.transform.SetParent(p_Parent, false);
 
+            bool l_ParentHasLayout = p_Parent != null && p_Parent.GetComponent<LayoutGroup>() != null;
             var l_Comp = l_Go.AddComponent<UILayoutComponent>();
             l_Comp.RTransform = l_Go.GetComponent<RectTransform>();
             l_Comp.LElement = l_Go.AddComponent<LayoutElement>();
             l_Comp.CSizeFitter = l_Go.AddComponent<ContentSizeFitter>();
-            l_Comp.CSizeFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            l_Comp.CSizeFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.horizontalFit = l_ParentHasLayout ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
+            l_Comp.CSizeFitter.verticalFit = l_ParentHasLayout ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
 
             var l_Grid = l_Go.AddComponent<GridLayoutGroup>();
             l_Grid.padding = m_Padding;
@@ -609,10 +614,53 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
         public TSelf Bind(ref TSelf p_Target) { p_Target = (TSelf)this; return (TSelf)this; }
 
+        private bool m_CustomBgHooked;
+
         private void ApplyBackgroundColor()
         {
             if (!m_BgColor.HasValue || Element?.BgImage == null)
                 return;
+
+            // Beat Saber buttons use ButtonStaticAnimations/Animation to drive BG color on hover/normal;
+            // disable them for custom-colored buttons and drive subtle hover tint cleanly via NoTransitionsButton.
+            if (!m_CustomBgHooked && Element.Button != null)
+            {
+                m_CustomBgHooked = true;
+                foreach (var l_Beh in Element.Button.GetComponents<Behaviour>())
+                {
+                    if (l_Beh == null) continue;
+                    string l_TName = l_Beh.GetType().Name;
+                    if (l_TName == "ButtonStaticAnimations" || l_TName == "Animation")
+                        l_Beh.enabled = false;
+                }
+
+                if (Element.Button is NoTransitionsButton l_Ntb)
+                {
+                    l_Ntb.selectionStateDidChangeEvent += p_State =>
+                    {
+                        if (!m_BgColor.HasValue || Element?.BgImage == null)
+                            return;
+                        Element.BgImage._gradient = false;
+                        switch (p_State)
+                        {
+                            case NoTransitionsButton.SelectionState.Highlighted:
+                                Element.BgImage.color = Color.Lerp(m_BgColor.Value, Color.white, 0.22f);
+                                break;
+                            case NoTransitionsButton.SelectionState.Pressed:
+                                Element.BgImage.color = Color.Lerp(m_BgColor.Value, Color.white, 0.35f);
+                                break;
+                            case NoTransitionsButton.SelectionState.Disabled:
+                                var l_Dis = m_BgColor.Value;
+                                l_Dis.a *= 0.45f;
+                                Element.BgImage.color = l_Dis;
+                                break;
+                            default:
+                                Element.BgImage.color = m_BgColor.Value;
+                                break;
+                        }
+                    };
+                }
+            }
 
             Element.BgImage._gradient = false;
             Element.BgImage.color = m_BgColor.Value;
@@ -641,14 +689,52 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             if (l_Btn == null)
                 return;
 
+            // Remove BSML ContentSizeFitter conflict when inside a LayoutGroup or explicitly sized
+            var l_Csf = l_Btn.GetComponent<ContentSizeFitter>();
+            if (l_Csf != null && (m_Width.HasValue || m_Height.HasValue || (p_Parent != null && p_Parent.GetComponent<LayoutGroup>() != null)))
+            {
+                l_Csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                l_Csf.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+            }
+
+            // Remove vertical padding on both BSMLButton's own StackLayoutGroup and its Content child
+            // so compact buttons and 2-line modifier buttons never vertically clip text.
+            var l_BtnLG = l_Btn.GetComponent<LayoutGroup>();
+            if (l_BtnLG != null)
+                l_BtnLG.padding = new RectOffset(1, 1, 0, 0);
+
+            var l_ContentTr = l_Btn.transform.Find("Content");
+            if (l_ContentTr != null)
+            {
+                var l_ContentLG = l_ContentTr.GetComponent<LayoutGroup>();
+                if (l_ContentLG != null)
+                    l_ContentLG.padding = new RectOffset(1, 1, 0, 0);
+                if (l_ContentTr is RectTransform l_ContentRT)
+                {
+                    l_ContentRT.anchorMin = Vector2.zero;
+                    l_ContentRT.anchorMax = Vector2.one;
+                    l_ContentRT.offsetMin = new Vector2(1.5f, 0f);
+                    l_ContentRT.offsetMax = new Vector2(-1.5f, 0f);
+                }
+            }
+
             var l_Comp = l_Btn.gameObject.AddComponent<UIButtonComponent>();
             l_Comp.Button = l_Btn;
             l_Comp.TMP = l_Btn.GetComponentInChildren<TextMeshProUGUI>(true);
             if (l_Comp.TMP != null)
             {
+                // Disable Polyglot localizer component if present on cloned BS button prefab
+                foreach (var l_Mb in l_Comp.TMP.GetComponents<MonoBehaviour>())
+                {
+                    if (l_Mb != null && l_Mb.GetType().Name.IndexOf("LocalizedTextMeshPro", StringComparison.Ordinal) >= 0)
+                        l_Mb.enabled = false;
+                }
+
                 l_Comp.TMP.text = m_Label;
                 l_Comp.TMP.fontSize = m_FontSize;
                 l_Comp.TMP.richText = true;
+                l_Comp.TMP.margin = Vector4.zero;
+                l_Comp.TMP.lineSpacing = -12f;
                 l_Comp.TMP.overflowMode = TextOverflowModes.Ellipsis;
                 l_Comp.TextC = new UIButtonTextWrapper(l_Comp.TMP);
             }
@@ -800,10 +886,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 if (l_Setting.TextMesh != null)
                     l_Setting.TextMesh.gameObject.SetActive(false);
 
+                var l_NameText = l_Setting.transform.Find("NameText");
+                if (l_NameText != null)
+                    l_NameText.gameObject.SetActive(false);
+
+                var l_SwitchView = l_Setting.transform.Find("SwitchView") as RectTransform;
+                if (l_SwitchView != null)
+                {
+                    l_SwitchView.anchorMin = new Vector2(0.5f, 0.5f);
+                    l_SwitchView.anchorMax = new Vector2(0.5f, 0.5f);
+                    l_SwitchView.anchoredPosition = Vector2.zero;
+                    l_SwitchView.localScale = new Vector3(0.62f, 0.62f, 1f);
+                }
+
                 var l_LE = l_Setting.gameObject.GetComponent<LayoutElement>() ?? l_Setting.gameObject.AddComponent<LayoutElement>();
                 l_LE.preferredWidth = 15f;
                 l_LE.minWidth = 14f;
-                l_LE.preferredHeight = 5.2f;
+                l_LE.preferredHeight = 4.5f;
+                l_LE.minHeight = 4.3f;
                 l_Setting.Interactable = m_Interactable;
 
                 var l_Comp = l_Setting.gameObject.AddComponent<UIToggleComponent>();
@@ -864,8 +964,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 m_SuppressCallback = !p_Notify;
                 try
                 {
-                    if (m_Host != null) m_Host.Val = m_Value;
-                    Element.Setting.Value = m_Value;
+                    if (m_Host != null)
+                    {
+                        if (m_IsInteger)
+                            m_Host.IntVal = (int)Math.Round(m_Value);
+                        else
+                            m_Host.FloatVal = m_Value;
+                    }
+                    Element.Setting.Value = m_IsInteger ? (float)Math.Round(m_Value) : m_Value;
                 }
                 finally
                 {
@@ -880,27 +986,45 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             private readonly UISlider m_Owner;
             [UIComponent("slider")] public SliderSetting Setting = null;
 
-            private float m_Val;
-            [UIValue("val")]
-            public float Val
+            private float m_FloatVal;
+            [UIValue("fval")]
+            public float FloatVal
             {
-                get => m_Val;
+                get => m_FloatVal;
                 set
                 {
-                    if (Mathf.Approximately(m_Val, value)) return;
-                    m_Val = value;
+                    if (Mathf.Approximately(m_FloatVal, value)) return;
+                    m_FloatVal = value;
                     m_Owner.HandleChanged(value);
                 }
             }
 
-            [UIAction("fmt")]
-            public string Format(float p_Value)
-                => m_Owner.m_Formatter != null ? m_Owner.m_Formatter(p_Value) : (m_Owner.m_IsInteger ? ((int)Math.Round(p_Value)).ToString() : p_Value.ToString("0.00"));
+            private int m_IntVal;
+            [UIValue("ival")]
+            public int IntVal
+            {
+                get => m_IntVal;
+                set
+                {
+                    if (m_IntVal == value) return;
+                    m_IntVal = value;
+                    m_Owner.HandleChanged(value);
+                }
+            }
+
+            [UIAction("fmt-float")]
+            public string FormatFloat(float p_Value)
+                => m_Owner.m_Formatter != null ? m_Owner.m_Formatter(p_Value) : p_Value.ToString("0.00");
+
+            [UIAction("fmt-int")]
+            public string FormatInt(int p_Value)
+                => m_Owner.m_Formatter != null ? m_Owner.m_Formatter(p_Value) : p_Value.ToString();
 
             public SliderHost(UISlider p_Owner, float p_Initial)
             {
                 m_Owner = p_Owner;
-                m_Val = p_Initial;
+                m_FloatVal = p_Initial;
+                m_IntVal = (int)Math.Round(p_Initial);
             }
         }
 
@@ -915,20 +1039,49 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
         {
             m_Host = new SliderHost(this, m_Value);
             string l_IntStr = m_IsInteger ? "true" : "false";
-            string l_Bsml = $"<slider-setting id='slider' text=' ' min='{m_Min.ToString(System.Globalization.CultureInfo.InvariantCulture)}' max='{m_Max.ToString(System.Globalization.CultureInfo.InvariantCulture)}' increment='{m_Increments.ToString(System.Globalization.CultureInfo.InvariantCulture)}' integer-only='{l_IntStr}' formatter='fmt' value='val' apply-on-change='true' bind-value='true' show-buttons='true'/>";
+            string l_ValKey = m_IsInteger ? "ival" : "fval";
+            string l_FmtKey = m_IsInteger ? "fmt-int" : "fmt-float";
+            string l_Bsml = $"<slider-setting id='slider' text=' ' min='{m_Min.ToString(System.Globalization.CultureInfo.InvariantCulture)}' max='{m_Max.ToString(System.Globalization.CultureInfo.InvariantCulture)}' increment='{m_Increments.ToString(System.Globalization.CultureInfo.InvariantCulture)}' integer-only='{l_IntStr}' formatter='{l_FmtKey}' value='{l_ValKey}' apply-on-change='true' bind-value='true' show-buttons='true'/>";
             BSMLParser.Instance.Parse(l_Bsml, p_Parent.gameObject, m_Host);
 
             var l_Setting = m_Host.Setting;
             if (l_Setting != null)
             {
+                var l_Title = l_Setting.transform.Find("Title");
+                if (l_Title != null)
+                    l_Title.gameObject.SetActive(false);
                 var l_NameText = l_Setting.transform.Find("NameText");
                 if (l_NameText != null)
                     l_NameText.gameObject.SetActive(false);
 
+                var l_SliderTr = l_Setting.transform.Find("BSMLSlider") as RectTransform;
+                if (l_SliderTr != null)
+                {
+                    l_SliderTr.anchorMin = Vector2.zero;
+                    l_SliderTr.anchorMax = Vector2.one;
+                    l_SliderTr.offsetMin = Vector2.zero;
+                    l_SliderTr.offsetMax = Vector2.zero;
+
+                    var l_SlidingArea = l_SliderTr.Find("SlidingArea") as RectTransform;
+                    if (l_SlidingArea != null)
+                    {
+                        l_SlidingArea.offsetMin = new Vector2(l_SlidingArea.offsetMin.x, 0f);
+                        l_SlidingArea.offsetMax = new Vector2(l_SlidingArea.offsetMax.x, 0f);
+                    }
+
+                    var l_ValText = l_SliderTr.Find("SlidingArea/Value")?.GetComponent<TMP_Text>();
+                    if (l_ValText != null)
+                    {
+                        l_ValText.fontSize = 3.0f;
+                        l_ValText.overflowMode = TextOverflowModes.Overflow;
+                    }
+                }
+
                 var l_LE = l_Setting.gameObject.GetComponent<LayoutElement>() ?? l_Setting.gameObject.AddComponent<LayoutElement>();
                 l_LE.preferredWidth = 70f;
                 l_LE.minWidth = 60f;
-                l_LE.preferredHeight = 5.5f;
+                l_LE.preferredHeight = 5.0f;
+                l_LE.minHeight = 4.8f;
                 l_Setting.Interactable = m_Interactable;
 
                 var l_Comp = l_Setting.gameObject.AddComponent<UISliderComponent>();
@@ -1066,8 +1219,19 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             if (l_Setting == null)
                 return;
 
-            if (l_Setting.TextMesh != null)
-                l_Setting.TextMesh.gameObject.SetActive(false);
+            // Hide only the left label (NameText) — keep l_Setting.TextMesh active because it renders the input value!
+            var l_NameText = l_Setting.transform.Find("NameText");
+            if (l_NameText != null)
+                l_NameText.gameObject.SetActive(false);
+
+            var l_ValuePicker = l_Setting.transform.Find("ValuePicker") as RectTransform;
+            if (l_ValuePicker != null)
+            {
+                l_ValuePicker.anchorMin = Vector2.zero;
+                l_ValuePicker.anchorMax = Vector2.one;
+                l_ValuePicker.offsetMin = Vector2.zero;
+                l_ValuePicker.offsetMax = Vector2.zero;
+            }
 
             var l_Comp = l_Setting.gameObject.AddComponent<UITextInputComponent>();
             l_Comp.Setting = l_Setting;
@@ -1294,7 +1458,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
             var l_Host = new ScrollHost();
             BSMLParser.Instance.Parse(
-                "<scroll-view child-expand-width='true'><vertical id='content' vertical-fit='PreferredSize' spacing='0.6' pad='1'/></scroll-view>",
+                "<scroll-view child-expand-width='true'><vertical id='content' horizontal-fit='Unconstrained' vertical-fit='PreferredSize' spacing='0.6' pad='1'/></scroll-view>",
                 l_Root,
                 l_Host
             );

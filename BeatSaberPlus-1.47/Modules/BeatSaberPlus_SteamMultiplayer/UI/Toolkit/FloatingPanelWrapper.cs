@@ -70,7 +70,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
         {
             if (m_CurrentVC != null && m_CurrentVC)
             {
-                if (m_Screen != null)
+                if (m_Screen != null && m_Screen && m_Screen.gameObject.activeInHierarchy)
                     m_Screen.SetRootViewController(null, ViewController.AnimationType.None);
                 Object.Destroy(m_CurrentVC.gameObject);
             }

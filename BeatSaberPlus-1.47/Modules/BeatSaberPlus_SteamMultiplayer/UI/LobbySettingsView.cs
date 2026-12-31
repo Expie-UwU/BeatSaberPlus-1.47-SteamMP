@@ -169,8 +169,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         MakeToggleRow("No-Desync Pause",  l_Cfg.NonBlockingPause,     ref m_NonBlockingPauseLabel, ref m_NonBlockingPauseToggle,     _ => OnSettingChanged())
                     )
                     .SetWidth(52f)
-                    .SetPadding(1)
-                    .SetSpacing(0.38f),
+                    .SetPadding(0)
+                    .SetSpacing(0.2f),
 
                     UIVLayout.Make(
                         MakeToggleRow("Sabers in Menu",   l_Cfg.ShowSabersInMenu,     ref m_ShowSabersInMenuLabel, ref m_ShowSabersInMenuToggle,     _ => OnSettingChanged()),
@@ -182,8 +182,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         MakeToggleRow("Real Sabers",      l_Cfg.UseRealSaberModels,   ref m_UseRealSabersLabel,    ref m_UseRealSabersToggle,        _ => OnSettingChanged())
                     )
                     .SetWidth(52f)
-                    .SetPadding(1)
-                    .SetSpacing(0.38f)
+                    .SetPadding(0)
+                    .SetSpacing(0.2f)
                 )
                 .SetWidth(110f)
                 .SetPadding(1)
@@ -221,17 +221,18 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 )
                 .SetWidth(110f)
                 .SetPadding(1)
-                .SetSpacing(0.9f)
+                .SetSpacing(0.45f)
                 .SetBackground(true, new Color(0.08f, 0.11f, 0.19f, 0.65f), true),
 
                 UIText.Make("")
                     .SetAlign(TextAlignmentOptions.Center)
                     .SetFontSize(2.35f)
+                    .SetHeight(3.4f)
                     .SetColor(new Color(0.8f, 0.85f, 0.95f, 0.85f))
                     .Bind(ref m_FooterText)
             )
-            .SetSpacing(1.0f)
-            .SetPadding(2)
+            .SetSpacing(0.55f)
+            .SetPadding(1)
             .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
             .BuildUI(transform);
 

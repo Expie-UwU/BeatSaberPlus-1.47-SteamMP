@@ -110,7 +110,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .Bind(ref l_Row.KickBtn)
                 )
                 .SetWidth(92f)
-                .SetHeight(7.4f)
+                .SetHeight(8.6f)
                 .SetPadding(1)
                 .SetSpacing(1.0f)
                 .SetBackground(true, s_RowBg, true)

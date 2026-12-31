@@ -157,7 +157,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     {
         private static void Postfix(MainMenuViewController __instance)
         {
-            SteamMultiplayer.Instance?.EnsureMenuButtonRegistered();
+            SteamMultiplayer.Instance?.OnMainMenuActivated();
             MainMenuIntegrationHelper.RefreshOnlineButtonLabel(__instance);
         }
     }

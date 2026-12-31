@@ -310,8 +310,6 @@ namespace ChatPlexMod_SteamMultiplayer
             LobbyManager.Initialize();
             GameplaySync.Initialize();
             AvatarSync.Initialize();
-
-            TryRegisterMenuButton();
         }
 
         private void OnDisable()
@@ -387,6 +385,16 @@ namespace ChatPlexMod_SteamMultiplayer
         }
 
         internal void EnsureMenuButtonRegistered() => TryRegisterMenuButton();
+
+        internal void OnMainMenuActivated()
+        {
+            TryRegisterMenuButton();
+            if (m_HudPanel == null)
+                CreateHUD();
+            if (m_BannerPanel == null)
+                CreateBanner();
+            UpdateBanner();
+        }
 
         private void TryRegisterMenuButton()
         {
@@ -691,14 +699,6 @@ namespace ChatPlexMod_SteamMultiplayer
                 IsEditingAvatarFromLobby = false;
                 IsSelectingSongInSolo = false;
             }
-            else
-            {
-                TryRegisterMenuButton();
-                if (m_HudRoot == null)
-                    CreateHUD();
-                if (m_BannerRoot == null)
-                    CreateBanner();
-            }
 
             RefreshAvatarMenuVisibility();
             AvatarSync?.OnSceneChanged(p_Scene);
@@ -816,7 +816,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 m_HudPanel = FloatingPanelWrapper.Create(
                     "SteamMPScoreboard",
                     m_HudRoot,
-                    new Vector2(85f, 42f),
+                    new Vector2(100f, 44f),
                     new Vector3(-2.35f, 2.25f, 3.4f),
                     new Vector3(-8f, -30f, 0f),
                     140f,
@@ -853,6 +853,7 @@ namespace ChatPlexMod_SteamMultiplayer
             }
             catch (Exception l_Ex)
             {
+                DestroyHUD();
                 Logger.Instance?.Error("[SteamMultiplayer.CreateHUD] Error:");
                 Logger.Instance?.Error(l_Ex);
             }
@@ -1116,6 +1117,7 @@ namespace ChatPlexMod_SteamMultiplayer
             }
             catch (Exception l_Ex)
             {
+                DestroyBanner();
                 Logger.Instance?.Error("[SteamMultiplayer.CreateBanner] Error:");
                 Logger.Instance?.Error(l_Ex);
             }
@@ -1123,16 +1125,16 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void UpdateBanner()
         {
-            if (m_BannerRoot == null)
-                return;
-
             bool l_Show = GameLifecycle.ActiveScene == GameScene.Menu
                 && LobbyManager != null
                 && LobbyManager.IsInLobby;
 
             MainThreadDispatcher.Enqueue(() =>
             {
-                if (m_BannerRoot == null)
+                if (l_Show && m_BannerPanel == null && BeatSaberUI.MainFlowCoordinator != null)
+                    CreateBanner();
+
+                if (m_BannerRoot == null || m_BannerPanel == null)
                     return;
 
                 m_BannerRoot.gameObject.SetActive(l_Show);
