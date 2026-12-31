@@ -26,7 +26,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private UIText m_ShowNameTagsLabel;
         private UIText m_ShowPodiumsLabel;
         private UIText m_ShowLeaderCrownLabel;
-        private UIText m_NonBlockingPauseLabel;
+        private UIText m_ShowRemoteTrailsLabel;
 
         private UIText m_ShowSabersInMenuLabel;
         private UIText m_ShowAvatarPopupsLabel;
@@ -47,7 +47,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private UIToggle m_ShowNameTagsToggle;
         private UIToggle m_ShowPodiumsToggle;
         private UIToggle m_ShowLeaderCrownToggle;
-        private UIToggle m_NonBlockingPauseToggle;
+        private UIToggle m_ShowRemoteTrailsToggle;
 
         private UIToggle m_ShowSabersInMenuToggle;
         private UIToggle m_ShowAvatarPopupsToggle;
@@ -166,7 +166,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         MakeToggleRow("Avatar NameTags",  l_Cfg.ShowNameTags,         ref m_ShowNameTagsLabel,     ref m_ShowNameTagsToggle,         _ => OnSettingChanged()),
                         MakeToggleRow("3D Podiums",       l_Cfg.ShowPodiums,          ref m_ShowPodiumsLabel,      ref m_ShowPodiumsToggle,          _ => OnSettingChanged()),
                         MakeToggleRow("Leader Crown",     l_Cfg.ShowLeaderCrown,      ref m_ShowLeaderCrownLabel,  ref m_ShowLeaderCrownToggle,      _ => OnSettingChanged()),
-                        MakeToggleRow("No-Desync Pause",  l_Cfg.NonBlockingPause,     ref m_NonBlockingPauseLabel, ref m_NonBlockingPauseToggle,     _ => OnSettingChanged())
+                        MakeToggleRow("Remote Trails",    l_Cfg.ShowRemoteSaberTrails,ref m_ShowRemoteTrailsLabel, ref m_ShowRemoteTrailsToggle,     _ => OnSettingChanged())
                     )
                     .SetWidth(52f)
                     .SetPadding(0)
@@ -275,7 +275,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_ShowNameTagsLabel?.SetText(SMLoc.Pick("NameTags", "Имена над гол."));
                 m_ShowPodiumsLabel?.SetText(SMLoc.Pick("3D Podiums", "3D-подиумы"));
                 m_ShowLeaderCrownLabel?.SetText(SMLoc.Pick("Leader Crown", "Корона лидера"));
-                m_NonBlockingPauseLabel?.SetText(SMLoc.Pick("No-Desync Pause", "Пауза без стопа"));
+                m_ShowRemoteTrailsLabel?.SetText(SMLoc.Pick("Remote Trails", "Трейлы других"));
 
                 m_ShowSabersInMenuLabel?.SetText(SMLoc.Pick("Sabers in Menu", "Мечи в меню"));
                 m_ShowAvatarPopupsLabel?.SetText(SMLoc.Pick("3D FX Popups", "3D-попапы"));
@@ -302,7 +302,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_ShowNameTagsToggle?.SetValue(l_Cfg.ShowNameTags, false);
                     m_ShowPodiumsToggle?.SetValue(l_Cfg.ShowPodiums, false);
                     m_ShowLeaderCrownToggle?.SetValue(l_Cfg.ShowLeaderCrown, false);
-                    m_NonBlockingPauseToggle?.SetValue(l_Cfg.NonBlockingPause, false);
+                    m_ShowRemoteTrailsToggle?.SetValue(l_Cfg.ShowRemoteSaberTrails, false);
 
                     m_ShowSabersInMenuToggle?.SetValue(l_Cfg.ShowSabersInMenu, false);
                     m_ShowAvatarPopupsToggle?.SetValue(l_Cfg.ShowAvatarPopups, false);
@@ -335,7 +335,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (m_ShowNameTagsToggle?.Element != null)          l_Cfg.ShowNameTags          = m_ShowNameTagsToggle.Element.GetValue();
             if (m_ShowPodiumsToggle?.Element != null)           l_Cfg.ShowPodiums           = m_ShowPodiumsToggle.Element.GetValue();
             if (m_ShowLeaderCrownToggle?.Element != null)       l_Cfg.ShowLeaderCrown       = m_ShowLeaderCrownToggle.Element.GetValue();
-            if (m_NonBlockingPauseToggle?.Element != null)      l_Cfg.NonBlockingPause      = m_NonBlockingPauseToggle.Element.GetValue();
+            if (m_ShowRemoteTrailsToggle?.Element != null)      l_Cfg.ShowRemoteSaberTrails = m_ShowRemoteTrailsToggle.Element.GetValue();
 
             if (m_ShowSabersInMenuToggle?.Element != null)      l_Cfg.ShowSabersInMenu      = m_ShowSabersInMenuToggle.Element.GetValue();
             if (m_ShowAvatarPopupsToggle?.Element != null)      l_Cfg.ShowAvatarPopups      = m_ShowAvatarPopupsToggle.Element.GetValue();

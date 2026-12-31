@@ -74,6 +74,7 @@ namespace Camera2.Behaviours {
 			this.cam = cam;
 
 			texture = cam.renderTexture;
+			UpdateMaterial();
 
 			rekt.anchorMin = cam.settings.viewRect.MinAnchor();
 			rekt.anchorMax = cam.settings.viewRect.MaxAnchor();
@@ -81,12 +82,36 @@ namespace Camera2.Behaviours {
 			rekt.anchoredPosition = new Vector2(0, 0);
 			gameObject.name = cam.name;
 		}
+
+		internal void UpdateMaterial() {
+			// Beat Saber URP writes bloom intensity into the color buffer's alpha channel (often ~0.0-0.3).
+			// Default RawImage uses UI/Default (SrcAlpha OneMinusSrcAlpha) over black, darkening the desktop view.
+			// Use an opaque _MainTex shader whenever transparencyThreshold <= 0 so alpha is ignored completely.
+			bool useAlphaBlend = cam != null && cam.settings != null && cam.settings.PostProcessing.transparencyThreshold > 0f;
+			material = useAlphaBlend ? null : CamerasViewport.GetOpaqueViewMaterial();
+		}
 	}
 
 	class CamerasViewport : MonoBehaviour {
 		internal const int DesktopUILayer = 31;
 		private static Canvas canvas;
 		private static Camera desktopCamera;
+		private static Material opaqueViewMaterial;
+
+		internal static Material GetOpaqueViewMaterial() {
+			if(opaqueViewMaterial != null)
+				return opaqueViewMaterial;
+
+			var shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Hidden/BlitCopy");
+			if(shader != null) {
+				opaqueViewMaterial = new Material(shader) {
+					name = "Cam2_OpaqueDesktopView",
+					hideFlags = HideFlags.HideAndDontSave
+				};
+			}
+
+			return opaqueViewMaterial;
+		}
 
 		public void Awake() {
 			DontDestroyOnLoad(gameObject);

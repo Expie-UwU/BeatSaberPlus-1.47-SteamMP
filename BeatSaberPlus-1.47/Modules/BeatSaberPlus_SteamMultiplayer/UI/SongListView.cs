@@ -520,11 +520,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     int l_Sec = Mathf.Max(0, Mathf.RoundToInt(l_Lvl.songDuration));
                     string l_TimeStr = $"{l_Sec / 60}:{l_Sec % 60:00}";
                     int l_Bpm = Mathf.RoundToInt(l_Lvl.beatsPerMinute);
+                    string l_NpsStr = BuildNpsLabel(l_Lvl);
                     string l_DiffChips = BuildDiffChips(l_Lvl);
 
                     string l_SafeName = ScoreFormatHelper.EscapeTMP(l_RawName);
                     string l_SafeAuthor = ScoreFormatHelper.EscapeTMP(l_RawAuthor);
-                    l_Slot.InfoText?.SetText($"<b>{l_SafeName}</b>\n<size=86%><color=#B8C6DB>{l_SafeAuthor} | {l_TimeStr} | {l_Bpm} BPM</color>  {l_DiffChips}</size>");
+                    string l_NpsPart = string.IsNullOrEmpty(l_NpsStr) ? string.Empty : $" | <color=#7DD3FC>{l_NpsStr}</color>";
+                    l_Slot.InfoText?.SetText($"<b>{l_SafeName}</b>\n<size=86%><color=#B8C6DB>{l_SafeAuthor} | {l_TimeStr} | {l_Bpm} BPM</color>{l_NpsPart}  {l_DiffChips}</size>");
 
                     if (l_Slot.PickBtn != null)
                     {
@@ -550,6 +552,49 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     }
                 }
             });
+        }
+
+        private static string BuildNpsLabel(BeatmapLevel p_Level)
+        {
+            if (p_Level == null || p_Level.songDuration <= 0.1f)
+                return string.Empty;
+
+            try
+            {
+                var l_Chars = p_Level.GetCharacteristics(GameplayType.BeatSaber);
+                if (l_Chars == null || l_Chars.Length == 0)
+                    return string.Empty;
+
+                var l_Char = l_Chars.Contains(BeatmapCharacteristic.Standard) ? BeatmapCharacteristic.Standard : l_Chars[0];
+                float l_MinNps = float.MaxValue;
+                float l_MaxNps = 0f;
+
+                foreach (var l_Key in p_Level.GetBeatmapKeys())
+                {
+                    if (l_Key.characteristic != l_Char)
+                        continue;
+
+                    var l_Data = p_Level.GetDifficultyBeatmapData(in l_Key);
+                    if (l_Data == null || l_Data.notesCount <= 0)
+                        continue;
+
+                    float l_Nps = l_Data.notesCount / p_Level.songDuration;
+                    if (l_Nps < l_MinNps) l_MinNps = l_Nps;
+                    if (l_Nps > l_MaxNps) l_MaxNps = l_Nps;
+                }
+
+                if (l_MaxNps <= 0.01f)
+                    return string.Empty;
+
+                string l_Unit = SMLoc.Pick("NPS", "куб/с");
+                if (l_MaxNps - l_MinNps < 0.15f)
+                    return $"{l_MaxNps:0.0} {l_Unit}";
+                return $"{l_MinNps:0.0}-{l_MaxNps:0.0} {l_Unit}";
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         private static string BuildDiffChips(BeatmapLevel p_Level)

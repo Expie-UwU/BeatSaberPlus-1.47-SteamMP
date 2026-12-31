@@ -210,6 +210,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private UIPrimaryButton m_RematchBtn;
 
         private UIText m_ChatText;
+        private UIScrollableBox m_ChatScrollBox;
         private UISecondaryButton m_PingReadyBtn;
         private UISecondaryButton m_PingWaitBtn;
         private UISecondaryButton m_PingGGBtn;
@@ -581,7 +582,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         .SetAlign(TextAlignmentOptions.TopLeft)
                         .SetFontSize(2.9f)
                         .Bind(ref m_ChatText)
-                ),
+                ).Bind(ref m_ChatScrollBox),
 
                 UIHLayout.Make(
                     UISecondaryButton.Make("Ready?", () => SendQuickPing("Ready?")).SetFontSize(2.55f).SetWidth(15f).SetHeight(5.0f).Bind(ref m_PingReadyBtn),
@@ -842,7 +843,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private void ShowStartRequestModalImmediate(string p_SenderName, string p_SongName)
         {
-            CloseAllModals();
+            CloseNonConfirmModals();
             if (CGroup != null)
                 CGroup.blocksRaycasts = true;
 
@@ -875,6 +876,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 if (l_Lines.Count == 0)
                 {
                     m_ChatText.SetText($"<color=#AAAAAA>{SMLoc.Pick("Lobby chat ready. Use quick pings or type a message below.", "Чат лобби готов. Используйте быстрые пинги или введите сообщение.")}</color>");
+                    m_ChatScrollBox?.ScrollToBottom();
                     return;
                 }
 
@@ -884,6 +886,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     l_ChatSB.AppendLine(ScoreFormatHelper.EscapeTMP(l_Lines[l_I]));
 
                 m_ChatText.SetText(l_ChatSB.ToString());
+                m_ChatScrollBox?.ScrollToBottom();
             });
         }
 
@@ -902,6 +905,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 bool l_InLobby = l_Lobby.IsInLobby;
                 m_HubRoot.SetActive(!l_InLobby);
                 m_ActiveLobbyRoot.SetActive(l_InLobby);
+                l_Mod?.RefreshAvatarMenuVisibility();
 
                 RefreshUpdateBanners();
 
@@ -1003,7 +1007,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                             if (l_BasicData != null)
                             {
                                 if (l_BasicData.notesCount > 0)
-                                    l_Extra += $" | {l_BasicData.notesCount} Notes";
+                                {
+                                    l_Extra += $" | {l_BasicData.notesCount} {SMLoc.Pick("Notes", "куб.")}";
+                                    if (l_Beatmap.songDuration > 0.1f)
+                                    {
+                                        float l_Nps = l_BasicData.notesCount / l_Beatmap.songDuration;
+                                        l_Extra += $" | <color=#7DD3FC>{l_Nps:0.0} {SMLoc.Pick("NPS", "куб/с")}</color>";
+                                    }
+                                }
                                 if (l_BasicData.noteJumpMovementSpeed > 0.01f)
                                     l_Extra += $" | NJS {l_BasicData.noteJumpMovementSpeed:0.#}";
                             }
@@ -1112,6 +1123,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_RematchBtn.SetText(SMLoc.Pick("Rematch", "Реванш"));
                 }
 
+                m_ChatInput?.SetPlaceHolder(SMLoc.Pick("Type chat message...", "Введите сообщение..."));
                 m_SendChatBtn?.SetText(SMLoc.Pick("Send", "Отпр."));
                 RefreshChat();
             });

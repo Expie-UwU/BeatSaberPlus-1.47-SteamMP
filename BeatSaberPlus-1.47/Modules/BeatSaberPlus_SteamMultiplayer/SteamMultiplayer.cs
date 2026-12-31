@@ -174,6 +174,7 @@ namespace ChatPlexMod_SteamMultiplayer
         private TopBannerView m_BannerView;
 
         private float m_LastMenuScoreRefreshTime;
+        private float m_LastRankRefreshTime;
         private string m_SpectateTargetName;
         private int m_SpectateIndex;
         private int m_SpectateTotal;
@@ -183,6 +184,7 @@ namespace ChatPlexMod_SteamMultiplayer
         {
             private UIText m_Text;
             private string m_SpectatingName;
+            private string m_LastRenderedText;
 
             protected override void OnViewCreation()
             {
@@ -216,21 +218,24 @@ namespace ChatPlexMod_SteamMultiplayer
                     string l_StatsBlock = string.IsNullOrEmpty(p_LiveStats)
                         ? string.Empty
                         : $"\n<size=38%>{p_LiveStats}</size>";
+                    string l_CamLabel = UI.SMLoc.Pick("Cam", "Камера");
+                    string l_AngleHint = UI.SMLoc.Pick("[Stick L/R or C] Angle", "[Стик L/R или C] Ракурс");
+                    string l_SwitchLoc = p_Total > 1 ? UI.SMLoc.Pick("[R-Trigger / Tab] Player  |  ", "[R-Trigger / Tab] Игрок  |  ") : string.Empty;
+                    string l_ExitHint = UI.SMLoc.Pick("[Hold L-Trigger / Pause] Exit", "[Удерж. L-Trigger / Пауза] Выход");
+                    string l_SpecTitle = UI.SMLoc.Pick("SPECTATING", "НАБЛЮДЕНИЕ");
+                    string l_PresetFmt = string.IsNullOrEmpty(p_PresetName)
+                        ? string.Empty
+                        : $"<color=#FFD54F>{l_CamLabel}: {UI.ScoreFormatHelper.EscapeTMP(p_PresetName)}</color>  |  ";
+                    string l_Formatted = $"<size=42%>{l_ModePrefix}  <color=#55CCFF>{l_SpecTitle}: <b>{l_SafeName}</b></color>{l_DiffPart} <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=26%><color=#CCCCCC>{l_PresetFmt}{l_AngleHint}  |  {l_SwitchLoc}{l_ExitHint}</color></size>";
+
+                    if (string.Equals(m_LastRenderedText, l_Formatted, StringComparison.Ordinal))
+                        return;
+                    m_LastRenderedText = l_Formatted;
 
                     MainThreadDispatcher.Enqueue(() =>
                     {
                         if (m_Text != null && m_Text.Element != null)
-                        {
-                            string l_CamLabel = UI.SMLoc.Pick("Cam", "Камера");
-                            string l_AngleHint = UI.SMLoc.Pick("[Stick L/R or C] Angle", "[Стик L/R или C] Ракурс");
-                            string l_SwitchLoc = p_Total > 1 ? UI.SMLoc.Pick("[R-Trigger / Tab] Player  |  ", "[R-Trigger / Tab] Игрок  |  ") : string.Empty;
-                            string l_ExitHint = UI.SMLoc.Pick("[Hold L-Trigger / Pause] Exit", "[Удерж. L-Trigger / Пауза] Выход");
-                            string l_SpecTitle = UI.SMLoc.Pick("SPECTATING", "НАБЛЮДЕНИЕ");
-                            string l_PresetFmt = string.IsNullOrEmpty(p_PresetName)
-                                ? string.Empty
-                                : $"<color=#FFD54F>{l_CamLabel}: {UI.ScoreFormatHelper.EscapeTMP(p_PresetName)}</color>  |  ";
-                            m_Text.SetText($"<size=42%>{l_ModePrefix}  <color=#55CCFF>{l_SpecTitle}: <b>{l_SafeName}</b></color>{l_DiffPart} <color=#AAAAAA>({p_Index}/{p_Total})</color></size>{l_StatsBlock}\n<size=26%><color=#CCCCCC>{l_PresetFmt}{l_AngleHint}  |  {l_SwitchLoc}{l_ExitHint}</color></size>");
-                        }
+                            m_Text.SetText(l_Formatted);
                     });
                 }
             }
@@ -240,21 +245,25 @@ namespace ChatPlexMod_SteamMultiplayer
                 if (!string.IsNullOrEmpty(m_SpectatingName))
                     return;
 
+                string l_RankColor = p_Rank == 1 ? "#FFD700" : "#55CCFF";
+                string l_DeltaStr = "";
+                if (p_HasDelta)
+                {
+                    string l_Sign = p_Delta >= 0 ? "+" : "";
+                    string l_DeltaColor = p_Delta >= 0 ? "#55FF55" : "#FF9966";
+                    l_DeltaStr = $"  <size=70%><color={l_DeltaColor}>{l_Sign}{p_Delta:N0}</color></size>";
+                }
+                string l_FcStr = p_FullCombo ? " <size=65%><color=#55FF55>FC</color></size>" : "";
+                string l_Formatted = $"<b><color={l_RankColor}>{p_Rank}</color><color=#AAAAAA>/{p_Total}</color></b>{l_DeltaStr}{l_FcStr}";
+
+                if (string.Equals(m_LastRenderedText, l_Formatted, StringComparison.Ordinal))
+                    return;
+                m_LastRenderedText = l_Formatted;
+
                 MainThreadDispatcher.Enqueue(() =>
                 {
                     if (m_Text != null && m_Text.Element != null)
-                    {
-                        string l_RankColor = p_Rank == 1 ? "#FFD700" : "#55CCFF";
-                        string l_DeltaStr = "";
-                        if (p_HasDelta)
-                        {
-                            string l_Sign = p_Delta >= 0 ? "+" : "";
-                            string l_DeltaColor = p_Delta >= 0 ? "#55FF55" : "#FF9966";
-                            l_DeltaStr = $"  <size=70%><color={l_DeltaColor}>{l_Sign}{p_Delta:N0}</color></size>";
-                        }
-                        string l_FcStr = p_FullCombo ? " <size=65%><color=#55FF55>FC</color></size>" : "";
-                        m_Text.SetText($"<b><color={l_RankColor}>{p_Rank}</color><color=#AAAAAA>/{p_Total}</color></b>{l_DeltaStr}{l_FcStr}");
-                    }
+                        m_Text.SetText(l_Formatted);
                 });
             }
         }
@@ -554,9 +563,10 @@ namespace ChatPlexMod_SteamMultiplayer
             m_SettingsView?.RefreshUI();
             m_PlayersResultsView?.RefreshUI();
             m_HudView?.RefreshScores();
-            RefreshUnderTrackRank();
+            RefreshUnderTrackRank(true);
             MainThreadDispatcher.Enqueue(() =>
             {
+                RefreshAvatarMenuVisibility();
                 if (m_MenuButton != null)
                     m_MenuButton.Text = MenuBadgeText;
                 Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel();
@@ -566,7 +576,7 @@ namespace ChatPlexMod_SteamMultiplayer
         private void OnLobbyScoreChanged()
         {
             m_HudView?.RefreshScores();
-            RefreshUnderTrackRank();
+            RefreshUnderTrackRank(false);
 
             if (GameLifecycle.ActiveScene == GameScene.Menu
                 && Time.realtimeSinceStartup - m_LastMenuScoreRefreshTime >= 0.5f)
@@ -731,10 +741,15 @@ namespace ChatPlexMod_SteamMultiplayer
             }
         }
 
-        private void RefreshUnderTrackRank()
+        private void RefreshUnderTrackRank(bool p_Force = true)
         {
             if (m_RankView == null || LobbyManager == null || !LobbyManager.IsInLobby)
                 return;
+
+            float l_Now = Time.realtimeSinceStartup;
+            if (!p_Force && l_Now - m_LastRankRefreshTime < 0.10f)
+                return;
+            m_LastRankRefreshTime = l_Now;
 
             var l_Snapshot = LobbyManager.GetMembersSnapshot();
 

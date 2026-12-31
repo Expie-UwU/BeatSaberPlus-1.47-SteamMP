@@ -1109,8 +1109,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             float l_Now = Time.realtimeSinceStartup;
 
-            // Broadcast 1 Hz song-time telemetry while actively playing
-            if (!IsSpectating && !m_IsLateJoinSpectator && !m_CurrentFailed && l_Now - m_LastSongTimeBroadcast >= 1.0f)
+            // Broadcast 2 Hz song-time telemetry while actively playing for tight spectator alignment
+            if (!IsSpectating && !m_IsLateJoinSpectator && !m_CurrentFailed && l_Now - m_LastSongTimeBroadcast >= 0.5f)
             {
                 m_LastSongTimeBroadcast = l_Now;
                 m_LobbyManager.SendSongTimeSync(m_AudioTimeSyncController.songTime, m_AudioTimeSyncController.timeScale);
@@ -1147,7 +1147,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             float l_HalfRttSec = l_RefPeer.PingMs > 0 ? l_RefPeer.PingMs * 0.0005f : 0.025f;
             float l_Scale = l_RefPeer.SongTimeScale > 0.05f ? l_RefPeer.SongTimeScale : 1.0f;
-            float l_ExpectedTime = l_RefPeer.LastSongTime + (l_SampleAge + l_HalfRttSec) * l_Scale;
+            // While spectating, align cubes directly to the rendered pose's song time:
+            // Both SongTimeSync and AvatarPose travel over P2P (+HalfRTT), and AvatarSyncManager holds
+            // spectated poses for SpectatorPoseDelaySeconds, so HalfRTT cancels out exactly!
+            float l_ExpectedTime = IsSpectatingPlaying
+                ? l_RefPeer.LastSongTime + (l_SampleAge - AvatarSyncManager.SpectatorPoseDelaySeconds) * l_Scale
+                : l_RefPeer.LastSongTime + (l_SampleAge + l_HalfRttSec) * l_Scale;
             float l_LocalTime = m_AudioTimeSyncController.songTime;
             float l_Drift = l_LocalTime - l_ExpectedTime;
             CurrentSyncDriftSeconds = l_Drift;
@@ -1156,10 +1161,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (!IsSpectatingPlaying || m_IsSpectatorBriefPausing)
                 return;
 
-            if (l_Now - m_LastSpectatorSeekTime < 2.5f)
+            if (l_Now - m_LastSpectatorSeekTime < 1.25f)
                 return;
 
-            if (l_Drift < -0.35f)
+            if (l_Drift < -0.18f)
             {
                 // Spectator is behind -> safe forward-seek (DissolveAllObjects + SeekTo + ManualUpdate).
                 // Beat Saber's AudioTimeSyncController.SeekTo(startTimeOffset) computes:
@@ -1187,11 +1192,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     }
                 }
             }
-            else if (l_Drift > 0.35f)
+            else if (l_Drift > 0.065f)
             {
-                // Spectator is ahead -> briefly pause AudioTimeSyncController instead of backward-seeking
+                // Spectator is ahead of rendered sabers -> brief micro-pause to lock cubes 1:1 with swings
                 m_LastSpectatorSeekTime = l_Now;
-                float l_PauseDur = Mathf.Clamp(l_Drift, 0.25f, 3.0f);
+                float l_PauseDur = Mathf.Clamp(l_Drift / l_Scale, 0.05f, 3.0f);
                 if (m_SpectatorPauseDriftCoroutine != null)
                     Core.MainThreadDispatcher.StopCoroutineSafe(m_SpectatorPauseDriftCoroutine);
                 m_SpectatorPauseDriftCoroutine = Core.MainThreadDispatcher.StartCoroutineSafe(Coroutine_BriefSpectatorPause(l_PauseDur));
@@ -1652,6 +1657,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             m_DidSpectateThisLevel = true;
             m_SpectateTargetSteamId = l_Target.SteamId.m_SteamID;
             m_SpectateNoAliveSince = -1f;
+            m_LastSpectatorSeekTime = 0f;
             m_SpecHasInitializedPose = false;
             m_SpecPosVelocity = Vector3.zero;
             m_ScoreDirty = false;
@@ -1664,6 +1670,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (SteamMultiplayer.Instance?.AvatarSync != null)
                 SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = true;
+
+            // If the player failed while the non-blocking pause overlay was open, close it cleanly before taking over sabers
+            Patches.NonBlockingPauseState.ForceCloseIfOpen(p_ReturningToMenu: false);
 
             try
             {
@@ -1683,6 +1692,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     SaberType l_OneSaberType = l_OneSaber ? l_SaberMgr._initData.oneSaberType : SaberType.SaberA;
 
                     l_SaberMgr.enabled = true;
+                    l_SaberMgr.disableSabers = false;
+                    l_SaberMgr.RefreshSabers();
                     if (l_SaberMgr._leftSaber != null && (!l_OneSaber || l_SaberMgr._leftSaber.saberType == l_OneSaberType))
                     {
                         m_SavedLeftSaber = l_SaberMgr._leftSaber;

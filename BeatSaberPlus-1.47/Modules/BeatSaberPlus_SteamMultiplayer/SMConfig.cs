@@ -45,11 +45,12 @@ namespace ChatPlexMod_SteamMultiplayer
         // Default false for BeatMods compliance: players open Steam Co-op via the Mods menu button
         // unless they explicitly opt in to replacing the vanilla ONLINE button.
         [JsonProperty] internal bool ReplaceOnlineButton = false;
-        [JsonProperty] internal bool ShowPodiums = true;
+        [JsonProperty] internal bool ShowPodiums = false;
         [JsonProperty] internal bool ShowLeaderCrown = true;
         [JsonProperty] internal bool ShowAvatarPopups = true;
         [JsonProperty] internal bool NonBlockingPause = true;
         [JsonProperty] internal bool UseRealSaberModels = true;
+        [JsonProperty] internal bool ShowRemoteSaberTrails = false;
         [JsonProperty] internal int SpectatorPreset = 0;
         [JsonProperty] internal bool ComfortSnapSpectator = false;
         [JsonProperty] internal string Language = "en";

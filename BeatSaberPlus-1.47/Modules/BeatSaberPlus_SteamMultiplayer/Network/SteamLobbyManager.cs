@@ -2863,6 +2863,9 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                             }
 
                             string l_NewLevelId = l_Pkt.LevelId ?? string.Empty;
+                            if (!l_FromHost && string.IsNullOrWhiteSpace(l_NewLevelId))
+                                break;
+
                             if (!string.Equals(SelectedSong?.LevelId ?? string.Empty, l_NewLevelId, StringComparison.OrdinalIgnoreCase))
                                 CancelActiveDownload("Cancelled (song changed)");
 
@@ -3639,6 +3642,15 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                         StatusMessage = "Start cancelled";
                     l_Changed = true;
                 }
+            }
+
+            // On the host, in-memory SelectedSong is authoritative; ignore delayed Steam LobbyData
+            // callbacks from earlier rapid song changes unless we don't have a song selected yet.
+            if (IsHost && !string.IsNullOrEmpty(SelectedSong?.LevelId))
+            {
+                if (l_Changed)
+                    UpdateLocalHasSong(true);
+                return l_Changed;
             }
 
             var l_LevelId = SteamMatchmaking.GetLobbyData(LobbyId, KeyLevelId);

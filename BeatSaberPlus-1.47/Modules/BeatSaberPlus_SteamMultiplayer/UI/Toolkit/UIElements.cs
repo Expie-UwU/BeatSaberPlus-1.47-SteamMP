@@ -1120,8 +1120,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
         internal UITextInput SetPlaceHolder(string p_Text)
         {
-            m_PlaceHolder = p_Text ?? string.Empty;
-            RefreshDisplayText();
+            string l_Next = p_Text ?? string.Empty;
+            if (string.Equals(m_PlaceHolder, l_Next, StringComparison.Ordinal))
+                return this;
+
+            m_PlaceHolder = l_Next;
+            if (string.IsNullOrEmpty(m_Value))
+                RefreshDisplayText();
             return this;
         }
 
@@ -1414,11 +1419,49 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
     {
         private readonly float m_Height;
         private readonly IUIElement[] m_Children;
+        private ScrollRect m_ScrollRect;
+        private RectTransform m_ContentRect;
 
         internal UIScrollableBox(float p_Height, IUIElement[] p_Children)
         {
             m_Height = p_Height;
             m_Children = p_Children ?? Array.Empty<IUIElement>();
+        }
+
+        internal UIScrollableBox Bind(ref UIScrollableBox p_Target)
+        {
+            p_Target = this;
+            return this;
+        }
+
+        internal void ScrollToBottom()
+        {
+            ApplyScrollToBottomImmediate();
+            if (m_ScrollRect != null && m_ScrollRect.isActiveAndEnabled)
+                m_ScrollRect.StartCoroutine(Coroutine_ScrollToBottomNextFrame());
+        }
+
+        private void ApplyScrollToBottomImmediate()
+        {
+            if (m_ScrollRect == null)
+                return;
+
+            try
+            {
+                Canvas.ForceUpdateCanvases();
+                if (m_ContentRect != null)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(m_ContentRect);
+                m_ScrollRect.verticalNormalizedPosition = 0f;
+            }
+            catch
+            {
+            }
+        }
+
+        private System.Collections.IEnumerator Coroutine_ScrollToBottomNextFrame()
+        {
+            yield return null;
+            ApplyScrollToBottomImmediate();
         }
 
         private sealed class ScrollHost
@@ -1463,6 +1506,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 l_Host
             );
 
+            m_ScrollRect = l_Root.GetComponentInChildren<ScrollRect>(true);
+            m_ContentRect = l_Host.Content != null ? l_Host.Content.GetComponent<RectTransform>() : null;
+
             var l_ContentTransform = l_Host.Content != null ? l_Host.Content.transform : l_Root.transform;
             for (int l_I = 0; l_I < m_Children.Length; ++l_I)
                 m_Children[l_I]?.BuildUI(l_ContentTransform);
@@ -1491,7 +1537,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             .SetPadding(1)
             .SetBackground(true, UIStyles.TitleBarBgColor, true);
 
-        internal static IUIElement ScrollableInfos(float p_Height, params IUIElement[] p_Children)
+        internal static UIScrollableBox ScrollableInfos(float p_Height, params IUIElement[] p_Children)
             => new UIScrollableBox(p_Height, p_Children);
     }
 }

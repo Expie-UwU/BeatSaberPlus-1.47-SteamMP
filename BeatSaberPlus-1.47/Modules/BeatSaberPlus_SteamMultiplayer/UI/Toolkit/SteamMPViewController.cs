@@ -139,7 +139,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 p_Modal.HostModalView.Hide(true);
         }
 
-        internal void CloseAllModals()
+        internal void CloseNonConfirmModals()
         {
             for (int l_I = m_OpenCustomModals.Count - 1; l_I >= 0; --l_I)
             {
@@ -153,10 +153,16 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
             if (m_MessageModal != null && m_MessageModal.isShown)
                 m_MessageModal.Hide(false);
-            if (m_ConfirmModal != null && m_ConfirmModal.isShown)
-                m_ConfirmModal.Hide(false);
             if (m_DropdownModal != null && m_DropdownModal.isShown)
                 m_DropdownModal.Hide(false);
+        }
+
+        internal void CloseAllModals()
+        {
+            CloseNonConfirmModals();
+
+            if (m_ConfirmModal != null && m_ConfirmModal.isShown)
+                m_ConfirmModal.Hide(false);
         }
 
         internal void ShowMessageModal(string p_Message, Action p_OnOk = null)
@@ -164,7 +170,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             EnsureMessageModal();
             m_MessageModalOkCallback = p_OnOk;
             m_MessageModalText?.SetText(p_Message ?? string.Empty);
-            m_MessageModal?.Show(true, true);
+            if (m_MessageModal != null && !m_MessageModal.isShown)
+                m_MessageModal.Show(true, true);
         }
 
         internal void ShowConfirmationModal(string p_Message, Action<bool> p_Callback)
@@ -172,7 +179,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             EnsureConfirmModal();
             m_ConfirmModalCallback = p_Callback;
             m_ConfirmModalText?.SetText(p_Message ?? string.Empty);
-            m_ConfirmModal?.Show(true, true);
+            // Update in place if already shown to avoid HMUI ModalView Hide+Show same-frame blocker leak
+            if (m_ConfirmModal != null && !m_ConfirmModal.isShown)
+                m_ConfirmModal.Show(true, true);
         }
 
         internal void ShowDropdownModal(List<string> p_Options, string p_Selected, Action<string> p_Callback)
@@ -266,7 +275,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 UIHLayout.Make(
                     UISecondaryButton.Make("No", () =>
                     {
-                        m_ConfirmModal.Hide(true);
+                        m_ConfirmModal.Hide(false);
+                        if (CGroup != null)
+                            CGroup.blocksRaycasts = true;
                         var l_Cb = m_ConfirmModalCallback;
                         m_ConfirmModalCallback = null;
                         l_Cb?.Invoke(false);
@@ -277,7 +288,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
                     UIPrimaryButton.Make("Yes", () =>
                     {
-                        m_ConfirmModal.Hide(true);
+                        m_ConfirmModal.Hide(false);
+                        if (CGroup != null)
+                            CGroup.blocksRaycasts = true;
                         var l_Cb = m_ConfirmModalCallback;
                         m_ConfirmModalCallback = null;
                         l_Cb?.Invoke(true);

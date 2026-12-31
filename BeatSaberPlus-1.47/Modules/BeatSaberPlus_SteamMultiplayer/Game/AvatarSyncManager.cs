@@ -21,13 +21,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
     /// </summary>
     internal class AvatarSyncManager
     {
-        private const float SendInterval = 0.033f;
+        private const float GameplaySendInterval = 0.016f; // 60 Hz during gameplay for crisp 7+ NPS spectating
+        private const float MenuSendInterval = 0.033f;     // 30 Hz in lobby menu
         private const float PoseSmoothRate = 28f;
-        private const float PoseJitterBufferDelay = 0.085f;
+        private const float PoseJitterBufferDelay = 0.075f;
+        internal const float SpectatorPoseDelaySeconds = 0.050f;
         private const float PoseJitterSmoothRate = 40f;
         private const float ClockOffsetSlewRate = 0.05f;
         private const float ClockOffsetHardResyncThreshold = 0.35f;
-        private const int PoseJitterBufferCapacity = 16;
+        private const int PoseJitterBufferCapacity = 24;
+        private const float PodiumPulseInterval = 0.05f;
         private const float MaxVelocityLeadSeconds = 0.025f;
         private const float VelocityLeadDecaySeconds = 0.060f;
         private const float MaxHandSpeedMps = 18f;
@@ -132,6 +135,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public Color PodiumFlashColor;
             public float PodiumFlashUntil;
             public float PodiumFlashDuration;
+            public float LastPodiumPulseTime;
 
             public Material LeftBladeMat;
             public Material RightBladeMat;
@@ -146,6 +150,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             public SaberModelController LeftSaberModel;
             public SaberModelController RightSaberModel;
             public bool BuiltWithRealSabers;
+            public bool BuiltWithTrails;
             public RemoteSaberRibbonTrail LeftTrail;
             public RemoteSaberRibbonTrail RightTrail;
 
@@ -316,6 +321,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private ulong m_LastPublishedLobbyId;
         private string m_LastPublishedSkinSignature;
+        private int m_LastPublishedMemberCount;
         private bool m_IsPlaying;
         private bool m_MenuLobbyVisible;
         private bool m_SyncQueued;
@@ -591,20 +597,27 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             {
                 m_LastPublishedLobbyId = 0;
                 m_LastPublishedSkinSignature = null;
+                m_LastPublishedMemberCount = 0;
                 return;
             }
 
             var l_LobbyId = m_LobbyManager.LobbyId.m_SteamID;
+            int l_MemberCount = m_LobbyManager.GetMembersSnapshot().Count;
             var l_Skin = TryReadLocalAvatarSkin();
             if (l_Skin == null)
                 return;
 
             string l_Sig = $"{l_LobbyId}:{JsonConvert.SerializeObject(l_Skin)}";
-            if (!p_Force && m_LastPublishedLobbyId == l_LobbyId && m_LastPublishedSkinSignature == l_Sig)
+            bool l_MembersGrew = l_MemberCount > m_LastPublishedMemberCount;
+            if (!p_Force && !l_MembersGrew && m_LastPublishedLobbyId == l_LobbyId && m_LastPublishedSkinSignature == l_Sig)
+            {
+                m_LastPublishedMemberCount = l_MemberCount;
                 return;
+            }
 
             m_LastPublishedLobbyId = l_LobbyId;
             m_LastPublishedSkinSignature = l_Sig;
+            m_LastPublishedMemberCount = l_MemberCount;
             m_LobbyManager.PublishLocalAvatarSkin(l_Skin);
         }
 
@@ -1540,12 +1553,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 int l_Ring = l_I / 2;
                 float l_Side = (l_I % 2 == 0) ? -1f : 1f;
 
-                // In Menu: stand neatly outside the 3 curved UI panels so avatars never block controls/text.
+                // In Menu: stand comfortably behind and outside the 3 curved UI panels so avatars never clip into controls/text.
                 // During Gameplay spectate: place the spectated friend directly on track (0,0,0) facing +Z
                 // so Beat Saber's real cubes, walls, and sabers align 1:1 with their swings and the music.
                 bool l_IsSpectated = !l_IsMenu && m_SpectatedSteamId != 0 && l_SteamId == m_SpectatedSteamId;
-                float l_X = l_IsMenu ? l_Side * (3.55f + l_Ring * 1.4f) : l_Side * (5.6f + l_Ring * 2.6f);
-                float l_Z = l_IsMenu ? (2.05f + l_Ring * 1.1f) : (8.4f + l_Ring * 2.0f);
+                float l_X = l_IsMenu ? l_Side * (4.35f + l_Ring * 1.55f) : l_Side * (5.6f + l_Ring * 2.6f);
+                float l_Z = l_IsMenu ? (4.25f + l_Ring * 1.25f) : (8.4f + l_Ring * 2.0f);
                 var l_Pos = l_IsSpectated ? Vector3.zero : new Vector3(l_X, 0f, l_Z);
                 var l_Rot = l_IsSpectated ? Quaternion.identity : Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
 
@@ -1563,10 +1576,11 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 bool l_ShowPodium = l_ShowVisual && SMConfig.Instance.ShowPodiums && !l_IsSpectated;
                 bool l_ShowTag = l_ShowVisual && SMConfig.Instance.ShowNameTags && !l_IsSpectated;
 
-                // If a tracking-only spectator avatar now needs visuals (or saber style changed), rebuild it
+                // If a tracking-only spectator avatar now needs visuals (or saber/trail style changed), rebuild it
                 bool l_WantRealSabers = SMConfig.Instance != null && SMConfig.Instance.UseRealSaberModels && SaberModelProvider.IsReady;
+                bool l_WantTrails = SMConfig.Instance != null && SMConfig.Instance.ShowRemoteSaberTrails;
                 if (l_Existing != null && l_ShowVisual
-                    && (l_Existing.IsTrackingOnly || l_Existing.BuiltWithRealSabers != l_WantRealSabers))
+                    && (l_Existing.IsTrackingOnly || l_Existing.BuiltWithRealSabers != l_WantRealSabers || l_Existing.BuiltWithTrails != l_WantTrails))
                 {
                     var l_Old = l_Existing;
                     m_Avatars.Remove(l_SteamId);
@@ -1932,6 +1946,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup, out l_Avatar.RightSaberModel);
 
                     l_Avatar.BuiltWithRealSabers = l_Avatar.LeftSaberModel != null || l_Avatar.RightSaberModel != null;
+                    l_Avatar.BuiltWithTrails = l_Avatar.LeftTrail != null || l_Avatar.RightTrail != null;
 
                     l_Avatar.HeadRenderers = CollectHeadRenderers(l_Avatar.Head, l_Avatar.BeatVisual, null, null);
                 }
@@ -1996,6 +2011,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     out l_Avatar.RightSaberRoot, out l_Avatar.RightBladeGroup, out l_Avatar.RightSaberModel);
 
                 l_Avatar.BuiltWithRealSabers = l_Avatar.LeftSaberModel != null || l_Avatar.RightSaberModel != null;
+                l_Avatar.BuiltWithTrails = l_Avatar.LeftTrail != null || l_Avatar.RightTrail != null;
 
                 ApplyAvatarLightColor(l_Avatar, l_InitialLightColor);
             }
@@ -2069,19 +2085,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             var l_TagRoot = new GameObject("NameTag");
             l_TagRoot.transform.SetParent(p_Avatar.Root.transform, false);
-            l_TagRoot.transform.localPosition = new Vector3(0f, 2.22f, 0f);
-
-            var l_BackdropObj = new GameObject("Backdrop");
-            l_BackdropObj.transform.SetParent(l_TagRoot.transform, false);
-            // TMP faces -Z, so +0.015 Z places the dark pill cleanly behind the text
-            l_BackdropObj.transform.localPosition = new Vector3(0f, 0f, 0.015f);
-            l_BackdropObj.transform.localScale = new Vector3(1.6f, 0.56f, 1f);
-            var l_PillFilter = l_BackdropObj.AddComponent<MeshFilter>();
-            l_PillFilter.sharedMesh = m_SharedNameTagPillMesh;
-            var l_PillRenderer = l_BackdropObj.AddComponent<MeshRenderer>();
-            if (m_NameTagBackdropMaterial != null)
-                l_PillRenderer.sharedMaterial = m_NameTagBackdropMaterial;
-            ConfigureNoShadowRenderer(l_PillRenderer);
+            l_TagRoot.transform.localPosition = new Vector3(0f, 2.45f, 0f);
 
             var l_TextObj = new GameObject("Label");
             l_TextObj.transform.SetParent(l_TagRoot.transform, false);
@@ -2106,7 +2110,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_TagRoot.SetActive(SMConfig.Instance.ShowNameTags);
 
             p_Avatar.NameTagRoot = l_TagRoot;
-            p_Avatar.NameTagBackdrop = l_BackdropObj.transform;
+            p_Avatar.NameTagBackdrop = null;
             p_Avatar.NameTag = l_TMP;
 
             UpdateAvatarNameTagIfDirty(p_Avatar, p_Member, Core.GameLifecycle.ActiveScene, true);
@@ -2181,6 +2185,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             l_TipMarker.transform.localPosition = new Vector3(0f, 0f, 1.03f);
 
             SetLayerRecursive(l_Saber, LayerSabers);
+
+            // Skip spawning ribbon trail completely when disabled for maximum gameplay FPS
+            if (SMConfig.Instance == null || !SMConfig.Instance.ShowRemoteSaberTrails)
+                return null;
 
             // Parent trail mesh under stationary AvatarRoot so it cleans up automatically with the avatar
             var l_TrailObj = new GameObject(p_Name + "_RibbonTrail");
@@ -3149,8 +3157,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
             else if (p_Avatar.UsesTimestampedBuffer && p_Avatar.HasClockOffset && p_Avatar.PoseBufferCount >= 2)
             {
-                // Timestamped jitter-buffer playback (~85ms delay absorbs Steam P2P UDP jitter & single dropped packets)
-                float l_RenderSenderTime = (p_Now - p_Avatar.ClockOffset) - PoseJitterBufferDelay;
+                // Timestamped jitter-buffer playback (50ms when spectated at 60 Hz, 75ms for side avatars)
+                float l_BufferDelay = p_Avatar.IsSpectated ? SpectatorPoseDelaySeconds : PoseJitterBufferDelay;
+                float l_RenderSenderTime = (p_Now - p_Avatar.ClockOffset) - l_BufferDelay;
                 int l_Count = p_Avatar.PoseBufferCount;
                 int l_OldestIdx = (p_Avatar.PoseBufferHead - l_Count + PoseJitterBufferCapacity) % PoseJitterBufferCapacity;
                 int l_NewestIdx = (p_Avatar.PoseBufferHead - 1 + PoseJitterBufferCapacity) % PoseJitterBufferCapacity;
@@ -3215,10 +3224,21 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 float l_Alpha = 1f - Mathf.Exp(-PoseJitterSmoothRate * p_Dt);
                 l_HP = Vector3.Lerp(p_Avatar.Head.localPosition, l_SampleHP, l_Alpha);
                 l_HR = Quaternion.Slerp(p_Avatar.Head.localRotation, l_SampleHR, l_Alpha);
-                l_LP = Vector3.Lerp(p_Avatar.LeftHand.localPosition, l_SampleLP, l_Alpha);
-                l_LR = Quaternion.Slerp(p_Avatar.LeftHand.localRotation, l_SampleLR, l_Alpha);
-                l_RP = Vector3.Lerp(p_Avatar.RightHand.localPosition, l_SampleRP, l_Alpha);
-                l_RR = Quaternion.Slerp(p_Avatar.RightHand.localRotation, l_SampleRR, l_Alpha);
+                if (p_Avatar.IsSpectated)
+                {
+                    // Use exact interpolated 60 Hz hand keyframes with zero extra low-pass lag so fast 7+ NPS swings cut cleanly
+                    l_LP = l_SampleLP;
+                    l_LR = l_SampleLR;
+                    l_RP = l_SampleRP;
+                    l_RR = l_SampleRR;
+                }
+                else
+                {
+                    l_LP = Vector3.Lerp(p_Avatar.LeftHand.localPosition, l_SampleLP, l_Alpha);
+                    l_LR = Quaternion.Slerp(p_Avatar.LeftHand.localRotation, l_SampleLR, l_Alpha);
+                    l_RP = Vector3.Lerp(p_Avatar.RightHand.localPosition, l_SampleRP, l_Alpha);
+                    l_RR = Quaternion.Slerp(p_Avatar.RightHand.localRotation, l_SampleRR, l_Alpha);
+                }
             }
             else
             {
@@ -3261,7 +3281,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
 
             if (p_Avatar.NameTagRoot != null && !p_Avatar.VisualHidden && !p_Avatar.IsSpectated)
-                p_Avatar.NameTagRoot.transform.localPosition = new Vector3(l_HP.x, l_HP.y + 0.48f, l_HP.z);
+                p_Avatar.NameTagRoot.transform.localPosition = new Vector3(l_HP.x, l_HP.y + 0.82f, l_HP.z);
         }
 
         private static void SetHeadRenderersVisible(RemoteAvatar p_Avatar, bool p_Visible)
@@ -3385,8 +3405,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             RefreshSceneReferencesIfNeeded(l_Scene, l_Now);
 
-            // 1. Send local pose at 30 Hz (Menu poses converted into VRCenterAdjust-local room space)
-            if (!SuppressLocalPoseSend && l_Now - m_LastSendTime >= SendInterval)
+            // 1. Send local pose at 60 Hz during gameplay (30 Hz in menu)
+            float l_SendInterval = l_IsMenu ? MenuSendInterval : GameplaySendInterval;
+            if (!SuppressLocalPoseSend && l_Now - m_LastSendTime >= l_SendInterval)
             {
                 if (!l_IsMenu && m_PlayerTransforms != null && m_PlayerTransforms)
                 {
@@ -3515,14 +3536,16 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     {
                         Vector3 l_HP = l_Avatar.Head.localPosition;
                         float l_Bob = Mathf.Sin(l_Now * 3.0f) * 0.025f;
-                        l_Avatar.CrownRoot.transform.localPosition = new Vector3(l_HP.x, l_HP.y + 0.34f + l_Bob, l_HP.z);
+                        l_Avatar.CrownRoot.transform.localPosition = new Vector3(l_HP.x, l_HP.y + 0.46f + l_Bob, l_HP.z);
                         l_Avatar.CrownRoot.transform.localRotation = Quaternion.Euler(0f, (l_Now * 45f) % 360f, 0f);
                     }
                 }
 
-                // Podium glowing perimeter ring pulse & event flash
-                if (l_Avatar.PodiumRoot != null && l_Avatar.PodiumRoot.activeSelf && l_Avatar.PodiumRingMat != null)
+                // Podium glowing perimeter ring pulse & event flash (throttled to 20 Hz to avoid per-frame material churn)
+                if (l_Avatar.PodiumRoot != null && l_Avatar.PodiumRoot.activeSelf && l_Avatar.PodiumRingMat != null
+                    && l_Now - l_Avatar.LastPodiumPulseTime >= PodiumPulseInterval)
                 {
+                    l_Avatar.LastPodiumPulseTime = l_Now;
                     Color l_RingColor = l_Avatar.PodiumBaseColor;
                     float l_Intensity;
 

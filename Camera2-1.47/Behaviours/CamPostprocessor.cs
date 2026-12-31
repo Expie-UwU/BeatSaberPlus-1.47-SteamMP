@@ -19,7 +19,14 @@ namespace Camera2.Behaviours {
 	}
 
 	class Settings_PostProcessing : CameraSubSettings {
-		public float transparencyThreshold = 0f;
+		private float _transparencyThreshold = 0f;
+		public float transparencyThreshold {
+			get => _transparencyThreshold;
+			set {
+				_transparencyThreshold = value;
+				settings?.cam?.previewImage?.UpdateMaterial();
+			}
+		}
 
 		private bool _forceDepthTexture = false;
 		public bool forceDepthTexture {

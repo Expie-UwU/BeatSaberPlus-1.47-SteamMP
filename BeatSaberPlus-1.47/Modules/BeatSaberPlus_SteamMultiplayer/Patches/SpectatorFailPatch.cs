@@ -42,6 +42,9 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         [HarmonyPriority(Priority.First)]
         private static bool Prefix(StandardLevelGameplayManager __instance)
         {
+            if (NonBlockingPauseState.IsOpen)
+                NonBlockingPauseState.ForceCloseIfOpen(p_ReturningToMenu: true);
+
             var l_MP = SteamMultiplayer.Instance;
             if (l_MP?.GameplaySync == null || !l_MP.GameplaySync.IsSpectating)
                 return true;
@@ -142,33 +145,34 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
     }
 
     /// <summary>
-    /// Tracks non-blocking (no-desync) multiplayer pause state so Beat Saber's AudioTimeSyncController
-    /// keeps running while the pause UI is open and sabers are temporarily disabled.
+    /// Tracks non-blocking (no-desync) multiplayer pause state so Beat Saber's AudioTimeSyncController,
+    /// notes, and score keep running while the pause UI is open and sabers are temporarily disabled.
+    /// Always enforced during Steam Multiplayer lobbies so no player can freeze cubes and desync scores.
     /// </summary>
     internal static class NonBlockingPauseState
     {
+        private const float StateChangeDebounceSeconds = 0.25f;
+
         internal static bool IsOpen { get; private set; }
+        internal static float LastStateChangeTime { get; private set; } = -10f;
         private static bool s_DisabledSabersByUs;
+        private static PauseMenuManager s_ActiveMenu;
 
         internal static bool ShouldUseNonBlockingPause()
         {
             var l_MP = SteamMultiplayer.Instance;
-            if (l_MP?.LobbyManager == null || !l_MP.LobbyManager.IsInLobby)
-                return false;
-
-            if (SMConfig.Instance != null && !SMConfig.Instance.NonBlockingPause)
-                return false;
-
-            if (l_MP.GameplaySync != null && l_MP.GameplaySync.IsHoldingAudioBarrier)
-                return false;
-
-            return true;
+            return l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby;
         }
+
+        internal static bool IsInDebounceWindow()
+            => Time.realtimeSinceStartup - LastStateChangeTime < StateChangeDebounceSeconds;
 
         internal static void Open(PauseMenuManager p_Menu)
         {
             IsOpen = true;
+            s_ActiveMenu = p_Menu;
             s_DisabledSabersByUs = false;
+            LastStateChangeTime = Time.realtimeSinceStartup;
 
             var l_MP = SteamMultiplayer.Instance;
             bool l_Spectating = l_MP?.GameplaySync != null && l_MP.GameplaySync.IsSpectating;
@@ -193,16 +197,19 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
 
         internal static void Close(PauseMenuManager p_Menu, bool p_ReturningToMenu)
         {
+            var l_Menu = p_Menu != null ? p_Menu : s_ActiveMenu;
             IsOpen = false;
+            s_ActiveMenu = null;
+            LastStateChangeTime = Time.realtimeSinceStartup;
 
-            if (p_Menu != null)
+            if (l_Menu != null && l_Menu)
             {
-                p_Menu.enabled = false;
-                if (p_Menu._menuControllersParent != null)
-                    p_Menu._menuControllersParent.SetActive(false);
-                if (p_Menu._vrPointer != null)
-                    p_Menu._vrPointer.enabled = false;
-                p_Menu.gameObject.SetActive(false);
+                l_Menu.enabled = false;
+                if (l_Menu._menuControllersParent != null)
+                    l_Menu._menuControllersParent.SetActive(false);
+                if (l_Menu._vrPointer != null)
+                    l_Menu._vrPointer.enabled = false;
+                l_Menu.gameObject.SetActive(false);
             }
 
             if (s_DisabledSabersByUs)
@@ -229,10 +236,20 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             }
         }
 
+        internal static void ForceCloseIfOpen(bool p_ReturningToMenu = false)
+        {
+            if (!IsOpen)
+                return;
+
+            Close(s_ActiveMenu, p_ReturningToMenu);
+        }
+
         internal static void Reset()
         {
             IsOpen = false;
             s_DisabledSabersByUs = false;
+            s_ActiveMenu = null;
+            LastStateChangeTime = -10f;
         }
     }
 
@@ -243,23 +260,37 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         private static bool Prefix(
             PauseController __instance,
             ref PauseController.PauseState ____paused,
+            ref float ____pauseChangedStateTime,
             PauseMenuManager ____pauseMenuManager)
         {
             if (!NonBlockingPauseState.ShouldUseNonBlockingPause())
                 return true;
 
+            // Already open or inside debounce window (e.g. same-frame Menu button press that just closed pause)
+            if (NonBlockingPauseState.IsOpen || NonBlockingPauseState.IsInDebounceWindow())
+                return false;
+
             // Only intercept when gameplay is actually playing and Beat Saber allows pausing.
             if (____paused != PauseController.PauseState.Playing || !__instance.canPause)
                 return false;
 
-            if (!NonBlockingPauseState.IsOpen && ____pauseMenuManager != null)
+            if (____pauseMenuManager != null)
             {
+                ____pauseChangedStateTime = Time.realtimeSinceStartup;
                 NonBlockingPauseState.Open(____pauseMenuManager);
                 ____pauseMenuManager.ShowMenu();
             }
 
             return false;
         }
+    }
+
+    [HarmonyPatch(typeof(GamePause), nameof(GamePause.Pause))]
+    internal static class PGamePause_PreventBlockingPauseInCoop
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix()
+            => !NonBlockingPauseState.ShouldUseNonBlockingPause();
     }
 
     [HarmonyPatch(typeof(PauseController), nameof(PauseController.Resume))]
@@ -285,12 +316,28 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             if (!NonBlockingPauseState.ShouldUseNonBlockingPause())
                 return true;
 
+            if (NonBlockingPauseState.IsInDebounceWindow())
+                return false;
+
             if (NonBlockingPauseState.IsOpen)
                 NonBlockingPauseState.Close(____pauseMenuManager, p_ReturningToMenu: false);
             else
                 __instance.Pause();
 
             return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.Start))]
+    internal static class PPauseMenuManager_StartHideRestartInCoop
+    {
+        private static void Postfix(PauseMenuManager __instance)
+        {
+            if (__instance == null || __instance._restartButton == null)
+                return;
+
+            if (SteamMultiplayer.Instance?.LobbyManager?.IsInLobby == true)
+                __instance._restartButton.gameObject.SetActive(false);
         }
     }
 
