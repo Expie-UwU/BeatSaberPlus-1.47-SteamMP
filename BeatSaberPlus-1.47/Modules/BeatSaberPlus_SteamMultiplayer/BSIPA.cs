@@ -18,6 +18,7 @@ namespace BeatSaberPlus_SteamMultiplayer
         public void OnStart()
         {
             ChatPlexMod_SteamMultiplayer.Core.MainThreadDispatcher.EnsureInitialized();
+            ChatPlexMod_SteamMultiplayer.Core.BeatSaverApiClient.InitializeMainThreadPaths();
             ChatPlexMod_SteamMultiplayer.Core.GameLifecycle.Initialize();
             ChatPlexMod_SteamMultiplayer.SteamMultiplayer.EnsureStarted();
         }

@@ -34,14 +34,18 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
         private ModalView m_MessageModal;
         private UIText m_MessageModalText;
+        private UIPrimaryButton m_MessageModalOkBtn;
         private Action m_MessageModalOkCallback;
 
         private ModalView m_ConfirmModal;
         private UIText m_ConfirmModalText;
+        private UISecondaryButton m_ConfirmModalNoBtn;
+        private UIPrimaryButton m_ConfirmModalYesBtn;
         private Action<bool> m_ConfirmModalCallback;
 
         private ModalView m_DropdownModal;
         private UIVerticalList m_DropdownList;
+        private UISecondaryButton m_DropdownModalCancelBtn;
         private Action<string> m_DropdownCallback;
 
         protected virtual void OnViewCreation() { }
@@ -170,6 +174,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             EnsureMessageModal();
             m_MessageModalOkCallback = p_OnOk;
             m_MessageModalText?.SetText(p_Message ?? string.Empty);
+            m_MessageModalOkBtn?.SetText(SMLoc.Pick("OK", "ОК"));
             if (m_MessageModal != null && !m_MessageModal.isShown)
                 m_MessageModal.Show(true, true);
         }
@@ -179,6 +184,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             EnsureConfirmModal();
             m_ConfirmModalCallback = p_Callback;
             m_ConfirmModalText?.SetText(p_Message ?? string.Empty);
+            m_ConfirmModalNoBtn?.SetText(SMLoc.Pick("No", "Нет"));
+            m_ConfirmModalYesBtn?.SetText(SMLoc.Pick("Yes", "Да"));
             // Update in place if already shown to avoid HMUI ModalView Hide+Show same-frame blocker leak
             if (m_ConfirmModal != null && !m_ConfirmModal.isShown)
                 m_ConfirmModal.Show(true, true);
@@ -188,6 +195,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
         {
             EnsureDropdownModal();
             m_DropdownCallback = p_Callback;
+            m_DropdownModalCancelBtn?.SetText(SMLoc.Pick("Cancel", "Отмена"));
 
             var l_Items = new List<UIListItem>();
             UIListItem l_SelectedItem = null;
@@ -239,7 +247,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     .Bind(ref m_MessageModalText),
 
                 UIHLayout.Make(
-                    UIPrimaryButton.Make("OK", () =>
+                    UIPrimaryButton.Make(SMLoc.Pick("OK", "ОК"), () =>
                     {
                         m_MessageModal.Hide(true);
                         var l_Cb = m_MessageModalOkCallback;
@@ -249,6 +257,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     .SetWidth(28f)
                     .SetHeight(6.5f)
                     .SetFontSize(3.0f)
+                    .Bind(ref m_MessageModalOkBtn)
                 )
                 .SetPadding(0)
             )
@@ -273,7 +282,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     .Bind(ref m_ConfirmModalText),
 
                 UIHLayout.Make(
-                    UISecondaryButton.Make("No", () =>
+                    UISecondaryButton.Make(SMLoc.Pick("No", "Нет"), () =>
                     {
                         m_ConfirmModal.Hide(false);
                         if (CGroup != null)
@@ -284,9 +293,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     })
                     .SetWidth(28f)
                     .SetHeight(6.5f)
-                    .SetFontSize(3.0f),
+                    .SetFontSize(3.0f)
+                    .Bind(ref m_ConfirmModalNoBtn),
 
-                    UIPrimaryButton.Make("Yes", () =>
+                    UIPrimaryButton.Make(SMLoc.Pick("Yes", "Да"), () =>
                     {
                         m_ConfirmModal.Hide(false);
                         if (CGroup != null)
@@ -298,6 +308,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     .SetWidth(28f)
                     .SetHeight(6.5f)
                     .SetFontSize(3.0f)
+                    .Bind(ref m_ConfirmModalYesBtn)
                 )
                 .SetPadding(0)
                 .SetSpacing(4f)
@@ -337,7 +348,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                 .SetBackground(true, UIStyles.ListBGColor),
 
                 UIHLayout.Make(
-                    UISecondaryButton.Make("Cancel", () =>
+                    UISecondaryButton.Make(SMLoc.Pick("Cancel", "Отмена"), () =>
                     {
                         m_DropdownModal.Hide(true);
                         m_DropdownCallback = null;
@@ -345,6 +356,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                     .SetWidth(26f)
                     .SetHeight(6.0f)
                     .SetFontSize(2.8f)
+                    .Bind(ref m_DropdownModalCancelBtn)
                 )
                 .SetPadding(0)
             )

@@ -90,7 +90,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         {
             if (p_Failed || p_Quit)
                 return string.Empty;
-            return p_FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{p_Misses}m</color>";
+            return p_FullCombo ? " <color=#55FF55>FC</color>" : $" <color=#FFAA55>{p_Misses} {SMLoc.Pick("miss", "пром.")}</color>";
         }
 
         internal static string FormatScoreDelta(int p_ZeroBasedIndex, int p_TopScore, int p_Score)

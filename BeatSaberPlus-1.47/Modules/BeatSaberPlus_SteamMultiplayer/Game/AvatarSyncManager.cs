@@ -322,6 +322,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private ulong m_LastPublishedLobbyId;
         private string m_LastPublishedSkinSignature;
         private int m_LastPublishedMemberCount;
+        private float m_LastSkinCheckTime = -100f;
+        private string m_CachedPersistentDataPath;
         private bool m_IsPlaying;
         private bool m_MenuLobbyVisible;
         private bool m_SyncQueued;
@@ -380,6 +382,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         public void Initialize()
         {
+            try
+            {
+                if (!string.IsNullOrEmpty(Application.persistentDataPath))
+                    m_CachedPersistentDataPath = Application.persistentDataPath;
+            }
+            catch { }
+
             m_LobbyManager.OnAvatarPoseReceived += HandleAvatarPoseReceived;
             m_LobbyManager.OnStateChanged += OnLobbyStateChanged;
             m_LobbyManager.OnScoreChanged += RefreshAvatarTagsOnly;
@@ -598,18 +607,32 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 m_LastPublishedLobbyId = 0;
                 m_LastPublishedSkinSignature = null;
                 m_LastPublishedMemberCount = 0;
+                m_LastSkinCheckTime = -100f;
                 return;
             }
 
             var l_LobbyId = m_LobbyManager.LobbyId.m_SteamID;
             int l_MemberCount = m_LobbyManager.GetMembersSnapshot().Count;
+            bool l_LobbyChanged = m_LastPublishedLobbyId != l_LobbyId;
+            bool l_MembersGrew = l_MemberCount > m_LastPublishedMemberCount;
+            float l_Now = Time.realtimeSinceStartup;
+
+            // Avoid re-reading avatar reflection and serializing JSON on high-frequency state updates (e.g. download progress ticks)
+            if (!p_Force && !l_LobbyChanged && !l_MembersGrew
+                && !string.IsNullOrEmpty(m_LastPublishedSkinSignature)
+                && (l_Now - m_LastSkinCheckTime) < 5.0f)
+            {
+                m_LastPublishedMemberCount = l_MemberCount;
+                return;
+            }
+
+            m_LastSkinCheckTime = l_Now;
             var l_Skin = TryReadLocalAvatarSkin();
             if (l_Skin == null)
                 return;
 
             string l_Sig = $"{l_LobbyId}:{JsonConvert.SerializeObject(l_Skin)}";
-            bool l_MembersGrew = l_MemberCount > m_LastPublishedMemberCount;
-            if (!p_Force && !l_MembersGrew && m_LastPublishedLobbyId == l_LobbyId && m_LastPublishedSkinSignature == l_Sig)
+            if (!p_Force && !l_MembersGrew && !l_LobbyChanged && m_LastPublishedSkinSignature == l_Sig)
             {
                 m_LastPublishedMemberCount = l_MemberCount;
                 return;
@@ -943,8 +966,13 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     else
                     {
                         // 3. Fallback to persistent AvatarSaveData JSON file
-                        var l_SavePath = Path.Combine(Application.persistentDataPath, AvatarDataModel.kAvatarDataFileName);
-                        if (File.Exists(l_SavePath))
+                        string l_PersistentDir = m_CachedPersistentDataPath;
+                        if (string.IsNullOrEmpty(l_PersistentDir) && Core.MainThreadDispatcher.IsMainThread)
+                            l_PersistentDir = m_CachedPersistentDataPath = Application.persistentDataPath;
+                        var l_SavePath = !string.IsNullOrEmpty(l_PersistentDir)
+                            ? Path.Combine(l_PersistentDir, AvatarDataModel.kAvatarDataFileName)
+                            : null;
+                        if (!string.IsNullOrEmpty(l_SavePath) && File.Exists(l_SavePath))
                         {
                             var l_Json = File.ReadAllText(l_SavePath);
                             var l_Save = JsonConvert.DeserializeObject<AvatarSaveData>(l_Json);
@@ -1056,7 +1084,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             }
 
             if (m_PodiumBaseMaterial == null)
-                m_PodiumBaseMaterial = CreateMat(new Color(0.06f, 0.07f, 0.11f, 1f));
+                m_PodiumBaseMaterial = CreatePodiumBaseMat();
 
             if (m_CrownMaterial == null)
             {
@@ -1108,10 +1136,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private void EnsureSharedMeshes()
         {
             if (m_SharedPodiumDiscMesh == null)
-                m_SharedPodiumDiscMesh = BuildPodiumDiscMesh(32, 0.56f, 0.62f, 0.01f, -0.025f);
+                m_SharedPodiumDiscMesh = BuildPodiumDiscMesh(32, 0.54f, 0.60f, 0.009f, -0.024f);
 
             if (m_SharedPodiumRingMesh == null)
-                m_SharedPodiumRingMesh = BuildFlatRingMesh(32, 0.545f, 0.618f, 0.012f);
+                m_SharedPodiumRingMesh = BuildFlatRingMesh(32, 0.556f, 0.592f, 0.0105f);
 
             if (m_SharedCrownMesh == null)
                 m_SharedCrownMesh = BuildCrownMesh(5, 0.105f, 0.130f, 0.055f, 0.145f);
@@ -1391,11 +1419,60 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             return l_Mat;
         }
 
+        private static bool IsBeatSimpleLitShader(Material p_Mat)
+            => p_Mat != null && p_Mat.shader != null
+               && p_Mat.shader.name.IndexOf("SimpleLit", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static void DisablePodiumBloom(Material p_Mat)
+        {
+            if (p_Mat == null)
+                return;
+
+            if (p_Mat.HasProperty("_Glow"))
+                p_Mat.SetFloat("_Glow", 0f);
+            if (p_Mat.HasProperty("_BloomIntensity"))
+                p_Mat.SetFloat("_BloomIntensity", 0f);
+            if (p_Mat.HasProperty("_Specular"))
+                p_Mat.SetFloat("_Specular", 0f);
+            if (p_Mat.HasProperty("_Smoothness"))
+                p_Mat.SetFloat("_Smoothness", 0.15f);
+        }
+
+        private Material CreatePodiumBaseMat()
+        {
+            var l_Mat = CreateMaterialSafe(m_UnlitShader);
+            DisablePodiumBloom(l_Mat);
+            float l_Alpha = IsBeatSimpleLitShader(l_Mat) ? 0f : 1f;
+            SetMatColor(l_Mat, new Color(0.038f, 0.046f, 0.072f, l_Alpha));
+            return l_Mat;
+        }
+
         private Material CreatePodiumRingMat(Color p_Color)
         {
-            var l_Mat = CreateMaterialSafe(m_AdditiveShader ?? m_UnlitShader);
-            ConfigureAdditiveMaterial(l_Mat, p_Color, 0.85f, 1.30f, CullMode.Off, 3000);
+            // Use opaque SimpleLit (no additive/Sprites-Default bloom alpha write) so player platforms stay subtle and glare-free.
+            var l_Mat = CreateMaterialSafe(m_UnlitShader ?? m_TransparentShader);
+            DisablePodiumBloom(l_Mat);
+            if (l_Mat != null && l_Mat.HasProperty("_Cull"))
+                l_Mat.SetFloat("_Cull", (float)CullMode.Off);
+            ApplyPodiumRingColor(l_Mat, p_Color, 0.34f, false);
             return l_Mat;
+        }
+
+        private static void ApplyPodiumRingColor(Material p_Mat, Color p_BaseColor, float p_Intensity, bool p_IsFailed)
+        {
+            if (p_Mat == null)
+                return;
+
+            float l_Alpha = IsBeatSimpleLitShader(p_Mat)
+                ? 0f
+                : (p_IsFailed ? 0.28f : 0.42f);
+
+            SetMatColor(p_Mat, new Color(
+                Mathf.Clamp01(p_BaseColor.r * p_Intensity),
+                Mathf.Clamp01(p_BaseColor.g * p_Intensity),
+                Mathf.Clamp01(p_BaseColor.b * p_Intensity),
+                l_Alpha
+            ));
         }
 
         private Material CreateTrailMat()
@@ -1550,17 +1627,14 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             {
                 var l_Member = l_Remotes[l_I];
                 ulong l_SteamId = l_Member.SteamId.m_SteamID;
-                int l_Ring = l_I / 2;
-                float l_Side = (l_I % 2 == 0) ? -1f : 1f;
 
-                // In Menu: stand comfortably behind and outside the 3 curved UI panels so avatars never clip into controls/text.
+                // In Menu: fan remote players along a wide semicircle behind the translucent curved UI panels
+                // so every player gets a distinct azimuth slot and nobody stands directly behind another player.
                 // During Gameplay spectate: place the spectated friend directly on track (0,0,0) facing +Z
                 // so Beat Saber's real cubes, walls, and sabers align 1:1 with their swings and the music.
                 bool l_IsSpectated = !l_IsMenu && m_SpectatedSteamId != 0 && l_SteamId == m_SpectatedSteamId;
-                float l_X = l_IsMenu ? l_Side * (4.35f + l_Ring * 1.55f) : l_Side * (5.6f + l_Ring * 2.6f);
-                float l_Z = l_IsMenu ? (4.25f + l_Ring * 1.25f) : (8.4f + l_Ring * 2.0f);
-                var l_Pos = l_IsSpectated ? Vector3.zero : new Vector3(l_X, 0f, l_Z);
-                var l_Rot = l_IsSpectated ? Quaternion.identity : Quaternion.LookRotation(new Vector3(-l_X, 0f, -l_Z).normalized, Vector3.up);
+                var l_Pos = l_IsSpectated ? Vector3.zero : ComputeRemoteAvatarPosition(l_I, l_IsMenu);
+                var l_Rot = l_IsSpectated ? Quaternion.identity : Quaternion.LookRotation(new Vector3(-l_Pos.x, 0f, -l_Pos.z).normalized, Vector3.up);
 
                 if (m_Avatars.TryGetValue(l_SteamId, out var l_Existing) && l_Existing.Root == null)
                 {
@@ -1656,6 +1730,72 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (m_Avatars.Count > 0)
                 ApplyAvatarStateAndSkinsImmediate(l_AllMembers, true);
+        }
+
+        internal static Vector3 ComputeRemoteAvatarPosition(int p_RemoteIndex, bool p_IsMenu)
+        {
+            if (p_RemoteIndex < 0)
+                p_RemoteIndex = 0;
+
+            float l_Side = (p_RemoteIndex % 2 == 0) ? -1f : 1f;
+            int l_Pair = p_RemoteIndex / 2;
+
+            float l_AngleDeg;
+            float l_Radius;
+
+            if (p_IsMenu)
+            {
+                // Spread remote players along a wide curved semicircle behind the translucent menu screens (curvR ~4.25m)
+                // so every slot gets a distinct azimuth (>= 22 deg apart) and nobody stands directly behind another player.
+                // Slots 0..1 (players 2-3): +-34 deg, slots 2..3 (players 4-5): +-58 deg, slots 4..5 (players 6-7): +-84 deg, etc.
+                switch (l_Pair)
+                {
+                    case 0:  l_AngleDeg = 34f;  l_Radius = 5.70f; break;
+                    case 1:  l_AngleDeg = 58f;  l_Radius = 5.55f; break;
+                    case 2:  l_AngleDeg = 84f;  l_Radius = 5.30f; break;
+                    case 3:  l_AngleDeg = 108f; l_Radius = 5.20f; break;
+                    case 4:  l_AngleDeg = 132f; l_Radius = 5.20f; break;
+                    case 5:  l_AngleDeg = 156f; l_Radius = 5.20f; break;
+                    case 6:  l_AngleDeg = 12f;  l_Radius = 6.30f; break;
+                    default:
+                        if (p_RemoteIndex == 14)
+                        {
+                            l_Side = 1f;
+                            l_AngleDeg = 180f;
+                            l_Radius = 5.25f;
+                        }
+                        else
+                        {
+                            int l_Extra = l_Pair - 7;
+                            l_AngleDeg = 46f + (l_Extra % 5) * 24f;
+                            l_Radius = 7.45f + (l_Extra / 5) * 1.85f;
+                        }
+                        break;
+                }
+            }
+            else
+            {
+                // Gameplay flanking arc outside the center note highway (-22..+22 deg stays clear).
+                // Front arc holds 8 remote players (9-player room) with 18 deg spacing; outer staggered arc fills windows between them.
+                switch (l_Pair)
+                {
+                    case 0:  l_AngleDeg = 29f; l_Radius = 9.80f; break;
+                    case 1:  l_AngleDeg = 47f; l_Radius = 9.50f; break;
+                    case 2:  l_AngleDeg = 65f; l_Radius = 9.20f; break;
+                    case 3:  l_AngleDeg = 83f; l_Radius = 9.00f; break;
+                    case 4:  l_AngleDeg = 38f; l_Radius = 13.60f; break;
+                    case 5:  l_AngleDeg = 56f; l_Radius = 13.30f; break;
+                    case 6:  l_AngleDeg = 74f; l_Radius = 13.00f; break;
+                    default:
+                        int l_Extra = l_Pair - 7;
+                        l_AngleDeg = 92f + (l_Extra % 4) * 18f;
+                        l_Radius = 12.80f + (l_Extra / 4) * 2.50f;
+                        break;
+                }
+            }
+
+            float l_Rad = l_AngleDeg * Mathf.Deg2Rad;
+            return new Vector3(l_Side * Mathf.Sin(l_Rad) * l_Radius, 0f, Mathf.Cos(l_Rad) * l_Radius);
         }
 
         private static void CopyPoseState(RemoteAvatar p_From, RemoteAvatar p_To)
@@ -2297,7 +2437,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             else if (p_Member.FullCombo)
                 l_ComboTag = "<color=#2EE87A>FC</color>";
             else
-                l_ComboTag = $"{p_Member.LiveMisses}m";
+                l_ComboTag = $"{p_Member.LiveMisses} {UI.SMLoc.Pick("miss", "пром.")}";
 
             return $"{l_SafeName}{l_DiffBadge}\n<size=74%>[{l_Grade}] {p_Member.LiveAccuracy:F1}% | {p_Member.LiveScore:N0} | {p_Member.LiveCombo}x ({l_ComboTag})</size>";
         }
@@ -3553,23 +3693,18 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     {
                         float l_Rem = Mathf.Clamp01((l_Avatar.PodiumFlashUntil - l_Now) / l_Avatar.PodiumFlashDuration);
                         l_RingColor = Color.Lerp(l_RingColor, l_Avatar.PodiumFlashColor, l_Rem);
-                        l_Intensity = Mathf.Lerp(1.25f, 1.85f, l_Rem);
+                        l_Intensity = Mathf.Lerp(0.38f, 0.62f, l_Rem);
                     }
                     else if (l_Avatar.PodiumIsFailed)
                     {
-                        l_Intensity = 0.55f;
+                        l_Intensity = 0.18f;
                     }
                     else
                     {
-                        l_Intensity = 1.15f + 0.22f * Mathf.Sin(l_Now * 2.6f + l_Avatar.PodiumPulsePhase);
+                        l_Intensity = 0.34f + 0.05f * Mathf.Sin(l_Now * 2.2f + l_Avatar.PodiumPulsePhase);
                     }
 
-                    SetMatColor(l_Avatar.PodiumRingMat, new Color(
-                        l_RingColor.r * l_Intensity,
-                        l_RingColor.g * l_Intensity,
-                        l_RingColor.b * l_Intensity,
-                        l_Avatar.PodiumIsFailed ? 0.55f : 0.88f
-                    ));
+                    ApplyPodiumRingColor(l_Avatar.PodiumRingMat, l_RingColor, l_Intensity, l_Avatar.PodiumIsFailed);
                 }
             }
 

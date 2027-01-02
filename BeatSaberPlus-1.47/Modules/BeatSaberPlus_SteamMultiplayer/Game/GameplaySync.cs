@@ -57,6 +57,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         private Coroutine m_SpectatorCoroutine;
         private Coroutine m_SpectatorPauseDriftCoroutine;
         private long m_PendingMatchId;
+        private long m_ReceivedLaunchGoMatchId;
         private Action m_PendingLaunchAction;
         private bool m_WasInCoopMatch;
 
@@ -263,6 +264,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
         {
             m_PendingLaunchAction = null;
             m_PendingMatchId = 0;
+            m_ReceivedLaunchGoMatchId = 0;
             if (m_BarrierCoroutine != null)
             {
                 Core.MainThreadDispatcher.StopCoroutineSafe(m_BarrierCoroutine);
@@ -461,6 +463,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
             if (l_TargetId == 0)
                 return new SpectateSyncResponsePacket { Accepted = false, RejectReason = "No alive player to spectate" };
 
+            int l_TargetDifficulty = m_LobbyManager.SelectedSong?.Difficulty ?? (int)BeatmapDifficulty.Normal;
+            if (m_LobbyManager.FreeDifficulty)
+            {
+                if (SteamAPI.IsSteamRunning() && l_TargetId == SteamUser.GetSteamID().m_SteamID)
+                    l_TargetDifficulty = (int)m_LobbyManager.GetEffectiveLocalDifficulty();
+                else if (m_LobbyManager.TryGetMember(l_TargetId, out var l_TargetMember) && l_TargetMember != null && l_TargetMember.SelectedDifficulty >= 0)
+                    l_TargetDifficulty = l_TargetMember.SelectedDifficulty;
+            }
+
             return new SpectateSyncResponsePacket
             {
                 Accepted = true,
@@ -469,7 +480,7 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     ? m_LobbyManager.ActiveMatchSongName
                     : (m_LobbyManager.SelectedSong?.SongName ?? "Unknown"),
                 CharacteristicSerializedName = m_LobbyManager.SelectedSong?.CharacteristicSerializedName ?? "Standard",
-                Difficulty = m_LobbyManager.SelectedSong?.Difficulty ?? (int)BeatmapDifficulty.Normal,
+                Difficulty = l_TargetDifficulty,
                 FreeDifficulty = m_LobbyManager.FreeDifficulty,
                 FreeModifiers = m_LobbyManager.FreeModifiers,
                 Modifiers = m_LobbyManager.Modifiers?.Clone(),
@@ -508,14 +519,27 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                         return;
                     }
 
-                    var l_Difficulty = p_Resp.FreeDifficulty
-                        ? m_LobbyManager.GetEffectiveLocalDifficulty(l_Level, l_CharSO, (BeatmapDifficulty)p_Resp.Difficulty)
-                        : (BeatmapDifficulty)p_Resp.Difficulty;
+                    // Always load the spectated target's difficulty so stage cubes match their saber swings
+                    var l_Difficulty = (BeatmapDifficulty)p_Resp.Difficulty;
+                    if (p_Resp.FreeDifficulty
+                        && p_Resp.TargetSteamId != 0
+                        && m_LobbyManager.TryGetMember(p_Resp.TargetSteamId, out var l_TargetState)
+                        && l_TargetState != null
+                        && l_TargetState.SelectedDifficulty >= 0)
+                    {
+                        l_Difficulty = (BeatmapDifficulty)l_TargetState.SelectedDifficulty;
+                    }
 
                     if (!Core.LevelHelper.HasDifficulty(l_Level, l_CharSO, l_Difficulty))
                     {
-                        OnLaunchError?.Invoke($"Difficulty {l_Difficulty} not found on {l_Level.songName}");
-                        return;
+                        var l_PacketDiff = (BeatmapDifficulty)p_Resp.Difficulty;
+                        if (Core.LevelHelper.HasDifficulty(l_Level, l_CharSO, l_PacketDiff))
+                            l_Difficulty = l_PacketDiff;
+                        else
+                        {
+                            OnLaunchError?.Invoke($"Difficulty {l_Difficulty} not found on {l_Level.songName}");
+                            return;
+                        }
                     }
 
                     float l_HalfRtt = m_LobbyManager.GetPeerHalfRttMs(new CSteamID(p_Resp.TargetSteamId)) * 0.001f;
@@ -582,6 +606,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     m_PendingLateJoinTargetId = 0;
                     m_SkipAudioBarrierForNextSong = p_Packet.SkipBarrier;
 
+                    long l_StartMatchId = p_Packet.StartTimestampUtcMs;
+                    if (l_StartMatchId != 0 && m_ReceivedLaunchGoMatchId != l_StartMatchId)
+                        m_ReceivedLaunchGoMatchId = 0;
+
                     if (!Core.LevelHelper.TryGetBeatmapLevel(p_Packet.LevelId, out var l_Level))
                     {
                         var l_Msg = $"Missing song: {p_Packet.SongName} ({p_Packet.LevelId})";
@@ -615,6 +643,10 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                             if (m_LobbyManager == null || !m_LobbyManager.IsInLobby)
                                 return;
 
+                            long l_MatchId = p_Packet.StartTimestampUtcMs;
+                            if (l_MatchId != 0 && m_LobbyManager.CurrentMatchId != 0 && m_LobbyManager.CurrentMatchId != l_MatchId)
+                                return;
+
                             if (l_LevelData == null)
                             {
                                 var l_Msg = $"Cannot start map (unowned DLC or failed load): {p_Packet.SongName}";
@@ -639,7 +671,19 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                                 return;
                             }
 
-                            long l_MatchId = p_Packet.StartTimestampUtcMs;
+                            if (l_MatchId != 0 && m_ReceivedLaunchGoMatchId == l_MatchId)
+                            {
+                                m_LobbyManager.NotifyMapLoaded(l_MatchId);
+                                ExecuteStartBeatmapLevel(
+                                    l_LoadedLevel ?? l_Level,
+                                    l_CharSO,
+                                    l_Difficulty,
+                                    l_LevelData,
+                                    l_EffectiveMods?.ToGameplayModifiers()
+                                );
+                                return;
+                            }
+
                             m_PendingMatchId = l_MatchId;
                             m_PendingLaunchAction = () => ExecuteStartBeatmapLevel(
                                 l_LoadedLevel ?? l_Level,
@@ -668,7 +712,12 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void HandleLaunchGo(long p_MatchId)
         {
-            Core.MainThreadDispatcher.Enqueue(() => TryExecutePendingLaunch(p_MatchId));
+            Core.MainThreadDispatcher.Enqueue(() =>
+            {
+                if (p_MatchId != 0)
+                    m_ReceivedLaunchGoMatchId = p_MatchId;
+                TryExecutePendingLaunch(p_MatchId);
+            });
         }
 
         private IEnumerator Coroutine_LaunchBarrierFallback(long p_MatchId)
@@ -966,8 +1015,8 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                 return;
             }
 
-            m_LobbyManager.SetInGame(false);
-
+            // Record and broadcast final match results BEFORE SetInGame(false) so the last finisher's
+            // score is always present when Session Standings evaluates match completion.
             if (l_WasSpectating)
             {
                 m_LobbyManager.NotifySongFinished(
@@ -978,22 +1027,58 @@ namespace ChatPlexMod_SteamMultiplayer.Game
                     m_CurrentFullCombo,
                     false
                 );
+                m_LobbyManager.SetInGame(false);
                 return;
             }
 
             if (p_Completion?.Results == null)
+            {
+                m_LobbyManager.SetInGame(false);
                 return;
+            }
 
             var l_Res = p_Completion.Results;
-            var l_Score = l_Res.score.modified > 0 ? l_Res.score.modified : l_Res.score.multiplied;
-            var l_MaxScore = Math.Max(1, p_Completion.MaxMultipliedScore);
-            var l_Acc = (float)Math.Round(100.0f * Core.LevelHelper.ComputeAccuracy(l_MaxScore, l_Res.score.multiplied), 2);
             var l_Misses = l_Res.missedCutsCount + l_Res.badCutsCount;
             var l_FullCombo = l_Res.fullCombo;
             var l_Cleared = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
             var l_Quit = l_Res.levelEndStateType == LevelCompletionResults.LevelEndStateType.Incomplete;
+            var l_Stats = ComputeLevelEndStats(
+                l_Res.score.modified,
+                l_Res.score.multiplied,
+                p_Completion.MaxMultipliedScore,
+                l_Misses,
+                l_Cleared,
+                m_CurrentAccuracy
+            );
 
-            m_LobbyManager.NotifySongFinished(l_Score, l_Res.maxCombo, l_Acc, l_Misses, l_FullCombo, l_Cleared, l_Quit);
+            m_LobbyManager.NotifySongFinished(l_Stats.Score, l_Res.maxCombo, l_Stats.Accuracy, l_Misses, l_FullCombo, l_Cleared, l_Quit);
+            m_LobbyManager.SetInGame(false);
+        }
+
+        internal static (int Score, float Accuracy) ComputeLevelEndStats(
+            int p_ModifiedScore,
+            int p_MultipliedScore,
+            int p_MaxMultipliedScore,
+            int p_Misses,
+            bool p_Cleared,
+            float p_CurrentAccuracy)
+        {
+            int l_Score = Math.Max(0, p_ModifiedScore);
+            float l_Acc;
+            if (p_MultipliedScore <= 0 && p_Misses <= 0)
+            {
+                l_Acc = 0f;
+            }
+            else if (p_Cleared && p_MaxMultipliedScore > 0)
+            {
+                l_Acc = (float)Math.Round(100.0f * Core.LevelHelper.ComputeAccuracy(p_MaxMultipliedScore, p_MultipliedScore), 2);
+            }
+            else
+            {
+                l_Acc = (float)Math.Round(Mathf.Clamp(p_CurrentAccuracy, 0f, 100f), 2);
+            }
+
+            return (l_Score, l_Acc);
         }
 
         private void OnGameplayManagerLevelDidStart()
@@ -1323,6 +1408,15 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
         private void OnGameEnergyReached0()
         {
+            if (IsSpectating || m_IsLateJoinSpectator)
+                return;
+
+            if (m_GameplayManager != null && m_GameplayManager._initData != null && m_GameplayManager._initData.continueGameplayWith0Energy)
+                return;
+
+            if (m_GameEnergyCounter != null && m_GameEnergyCounter.noFail)
+                return;
+
             var l_Mods = m_LobbyManager.GetEffectiveLocalModifiers();
             if (l_Mods != null && l_Mods.NoFail && !l_Mods.InstaFail && !l_Mods.BatteryLives)
                 return;
@@ -1650,6 +1744,9 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             var l_Target = l_Targets.FirstOrDefault(m => m.SteamId.m_SteamID == m_SpectateTargetSteamId) ?? l_Targets[0];
 
+            // If the player failed while the non-blocking pause overlay was open, close it cleanly before entering spectator mode
+            Patches.NonBlockingPauseState.ForceCloseIfOpen(p_ReturningToMenu: false);
+
             CurrentSpectatorPreset = ClampPreset(SMConfig.Instance != null ? SMConfig.Instance.SpectatorPreset : 0);
             IsSpectating = true;
             ActiveSpectator = this;
@@ -1670,9 +1767,6 @@ namespace ChatPlexMod_SteamMultiplayer.Game
 
             if (SteamMultiplayer.Instance?.AvatarSync != null)
                 SteamMultiplayer.Instance.AvatarSync.SuppressLocalPoseSend = true;
-
-            // If the player failed while the non-blocking pause overlay was open, close it cleanly before taking over sabers
-            Patches.NonBlockingPauseState.ForceCloseIfOpen(p_ReturningToMenu: false);
 
             try
             {

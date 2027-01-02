@@ -20,14 +20,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// </summary>
     internal sealed class LobbyView : SteamMPViewController
     {
-        private static readonly Color s_ReadyOnBg    = new Color(0.10f, 0.72f, 0.42f, 1.0f);
-        private static readonly Color s_ReadyOffBg   = new Color(0.18f, 0.21f, 0.28f, 0.95f);
-        private static readonly Color s_StartCyanBg  = new Color(0.08f, 0.58f, 0.96f, 1.0f);
-        private static readonly Color s_StartAmberBg = new Color(0.88f, 0.58f, 0.10f, 1.0f);
-        private static readonly Color s_LeaveBg      = new Color(0.58f, 0.16f, 0.18f, 0.95f);
-        private static readonly Color s_UtilBtnBg    = new Color(0.16f, 0.19f, 0.27f, 0.92f);
-        private static readonly Color s_HeroCardBg   = new Color(0.06f, 0.10f, 0.19f, 0.88f);
-        private static readonly Color s_BannerBg     = new Color(0.45f, 0.26f, 0.04f, 0.92f);
+        private static readonly Color s_ReadyOnBg    = new Color(0.10f, 0.72f, 0.42f, 0.84f);
+        private static readonly Color s_ReadyOffBg   = new Color(0.16f, 0.20f, 0.28f, 0.48f);
+        private static readonly Color s_StartCyanBg  = new Color(0.08f, 0.58f, 0.96f, 0.85f);
+        private static readonly Color s_StartAmberBg = new Color(0.88f, 0.58f, 0.10f, 0.85f);
+        private static readonly Color s_LeaveBg      = new Color(0.58f, 0.16f, 0.18f, 0.78f);
+        private static readonly Color s_UtilBtnBg    = new Color(0.14f, 0.18f, 0.26f, 0.48f);
+        private static readonly Color s_HeroCardBg   = new Color(0.05f, 0.09f, 0.18f, 0.34f);
+        private static readonly Color s_BannerBg     = new Color(0.45f, 0.26f, 0.04f, 0.62f);
 
         private sealed class FriendLobbyListItem : UITextListItem
         {
@@ -44,7 +44,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         {
             private UIText m_StatusText;
             private UIVerticalList m_List;
+            private UISecondaryButton m_RefreshBtn;
             private UIPrimaryButton m_JoinBtn;
+            private UISecondaryButton m_CloseBtn;
             private FriendLobbyEntry m_SelectedEntry;
             private bool m_Built;
 
@@ -79,9 +81,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         }),
 
                         UIHLayout.Make(
-                            UISecondaryButton.Make("Refresh", OnRefreshClicked).SetFontSize(2.7f).SetWidth(24f).SetHeight(5.8f),
-                            UIPrimaryButton.Make("Join Lobby", OnJoinClicked).SetFontSize(2.7f).SetWidth(28f).SetHeight(5.8f).Bind(ref m_JoinBtn),
-                            UISecondaryButton.Make("Close", OnCloseClicked).SetFontSize(2.7f).SetWidth(22f).SetHeight(5.8f)
+                            UISecondaryButton.Make(SMLoc.Pick("Refresh", "Обновить"), OnRefreshClicked).SetFontSize(2.7f).SetWidth(24f).SetHeight(5.8f).Bind(ref m_RefreshBtn),
+                            UIPrimaryButton.Make(SMLoc.Pick("Join Lobby", "Войти"), OnJoinClicked).SetFontSize(2.7f).SetWidth(28f).SetHeight(5.8f).Bind(ref m_JoinBtn),
+                            UISecondaryButton.Make(SMLoc.Pick("Close", "Закрыть"), OnCloseClicked).SetFontSize(2.7f).SetWidth(22f).SetHeight(5.8f).Bind(ref m_CloseBtn)
                         )
                         .SetPadding(0)
                         .SetSpacing(2f)
@@ -93,6 +95,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .BuildUI(transform);
                 }
 
+                m_RefreshBtn?.SetText(SMLoc.Pick("Refresh", "Обновить"));
+                m_JoinBtn?.SetText(SMLoc.Pick("Join Lobby", "Войти"));
+                m_CloseBtn?.SetText(SMLoc.Pick("Close", "Закрыть"));
                 m_SelectedEntry = null;
                 RefreshList();
                 SteamMultiplayer.Instance?.LobbyManager?.RequestFriendLobbies();
@@ -221,6 +226,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private FriendsLobbyModal m_FriendsModal;
         private bool m_UpdateBannerDismissed;
         private string m_LastCoverLevelId;
+        private bool m_LastCoverLoadedFromMap;
         private string m_PendingChatText = string.Empty;
         private bool m_IsActivated;
         private SteamLobbyManager m_SubscribedLobby;
@@ -231,6 +237,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private SongPreviewPlayer m_SongPreviewPlayer;
         private Coroutine m_PreviewCoroutine;
         private string m_PreviewingLevelId;
+        private AudioClip m_LoadedPreviewClip;
 
         private static void BuildFriendLobbyItems(
             SteamLobbyManager p_Lobby,
@@ -358,7 +365,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(136f)
                 .SetPadding(1)
                 .SetSpacing(1.8f)
-                .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.88f), true),
+                .SetBackground(true, new Color(0.07f, 0.13f, 0.24f, 0.38f), true),
 
                 MakeUpdateBanner(ref m_HubUpdateBanner, ref m_HubUpdateBannerText, ref m_HubOpenGhBtn, ref m_HubHideBannerBtn),
 
@@ -394,7 +401,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetHeight(50f)
                     .SetPadding(3)
                     .SetSpacing(2.6f)
-                    .SetBackground(true, new Color(0.07f, 0.18f, 0.34f, 0.88f), true),
+                    .SetBackground(true, new Color(0.06f, 0.16f, 0.30f, 0.36f), true),
 
                     // Right: Embedded Live Friends Lobbies Browser
                     UIVLayout.Make(
@@ -496,7 +503,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetHeight(6.4f)
                 .SetPadding(1)
                 .SetSpacing(1.2f)
-                .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.88f), true),
+                .SetBackground(true, new Color(0.07f, 0.13f, 0.24f, 0.38f), true),
 
                 MakeUpdateBanner(ref m_ActiveUpdateBanner, ref m_ActiveUpdateBannerText, ref m_ActiveOpenGhBtn, ref m_ActiveHideBannerBtn),
 
@@ -609,7 +616,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             )
             .SetSpacing(0)
             .SetPadding(1)
-            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
+            .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.22f), true)
             .BuildUI(transform);
 
             m_HubUpdateBanner?.SetActive(false);
@@ -664,6 +671,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         protected override sealed void OnViewDestruction()
         {
             StopSongPreview();
+            DestroyLoadedPreviewClip();
             SMLoc.OnLanguageChanged -= OnLanguageChanged;
             GitHubUpdateChecker.OnUpdateStatusChanged -= OnUpdateStatusChanged;
             UnsubscribeLobbyEvents();
@@ -930,7 +938,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 bool l_IsHost = l_Lobby.IsHost;
                 bool l_HasSong = !string.IsNullOrEmpty(l_Lobby.SelectedSong.LevelId);
-                bool l_CanSelectSong = l_IsHost || SMConfig.Instance.AllowClientSongSelect;
+                bool l_CanSelectSong = l_Lobby.CanLocalSelectSong;
                 bool l_FreeDiff = l_Lobby.FreeDifficulty;
                 var l_Members = l_Lobby.GetMembersSnapshot();
                 bool l_AnyInGame = l_Members.Any(m => m.InGame);
@@ -948,7 +956,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                 string l_FreeDiffTag = l_FreeDiff ? $" <color=#55FF88>[{SMLoc.Pick("FREE DIFF", "СВОЯ СЛОЖН.")}]</color>" : string.Empty;
                 string l_FreeModsTag = l_Lobby.FreeModifiers ? $" <color=#55CCFF>[{SMLoc.Pick("FREE MODS", "СВОИ МОДЫ")}]</color>" : string.Empty;
-                m_ActiveHeaderText?.SetText($"<b>SteamMP</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>  {l_Pill}  <color=#B8C6DB>({l_Members.Count}/{Math.Max(2, SMConfig.Instance.MaxPlayers)})</color>{l_FreeDiffTag}{l_FreeModsTag}");
+                m_ActiveHeaderText?.SetText($"<b>SteamMP</b> <color=#55CCFF>v{SteamLobbyManager.LocalModVersion}</color>  {l_Pill}  <color=#B8C6DB>({l_Members.Count}/{l_Lobby.MaxLobbyPlayers})</color>{l_FreeDiffTag}{l_FreeModsTag}");
 
                 m_InviteBtn?.SetText(SMLoc.Pick("Invite", "Инвайт"));
                 m_ActiveAvatarBtn?.SetText(SMLoc.Pick("Avatar", "Аватар"));
@@ -965,9 +973,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     m_SongTitleText?.SetText($"<b>{SMLoc.Pick("No song selected", "Песня не выбрана")}</b>");
                     m_SongMetaText?.SetText(SMLoc.Pick("Click Select Song or pick a map in Quick Songs tab", "Нажмите Выбрать песню или выберите трек слева во вкладке Песни"));
                     m_SongReqText?.SetActive(false);
-                    if (m_LastCoverLevelId != null)
+                    if (m_LastCoverLevelId != null || m_LastCoverLoadedFromMap)
                     {
                         m_LastCoverLevelId = null;
+                        m_LastCoverLoadedFromMap = false;
                         m_SongCover?.SetSprite(LevelHelper.GetDefaultPackCover());
                     }
                     if (!string.IsNullOrEmpty(m_PreviewingLevelId))
@@ -975,6 +984,12 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 }
                 else
                 {
+                    if (!string.IsNullOrEmpty(m_PreviewingLevelId)
+                        && !string.Equals(m_PreviewingLevelId, l_Lobby.SelectedSong.LevelId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        StopSongPreview();
+                    }
+
                     BeatmapLevel l_Beatmap = null;
                     LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out l_Beatmap);
 
@@ -1031,19 +1046,24 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         m_SongReqText?.SetText($"<b>[!] {SMLoc.Pick("REQUIRES", "ТРЕБУЕТСЯ")}: {l_MissingStr}</b>");
                     }
 
-                    if (m_LastCoverLevelId != l_Lobby.SelectedSong.LevelId)
+                    bool l_NeedCoverLoad = m_LastCoverLevelId != l_Lobby.SelectedSong.LevelId
+                        || (l_Beatmap != null && !m_LastCoverLoadedFromMap);
+                    if (l_NeedCoverLoad)
                     {
-                        m_LastCoverLevelId = l_Lobby.SelectedSong.LevelId;
+                        string l_RequestedLevelId = l_Lobby.SelectedSong.LevelId;
+                        m_LastCoverLevelId = l_RequestedLevelId;
                         if (l_Beatmap != null)
                         {
+                            m_LastCoverLoadedFromMap = true;
                             LevelHelper.TryLoadCoverAsync(l_Beatmap, (p_Ok, p_Sprite) =>
                             {
-                                if (m_LastCoverLevelId == l_Lobby.SelectedSong.LevelId && p_Sprite != null)
+                                if (m_LastCoverLevelId == l_RequestedLevelId && p_Sprite != null)
                                     m_SongCover?.SetSprite(p_Sprite);
                             });
                         }
                         else
                         {
+                            m_LastCoverLoadedFromMap = false;
                             m_SongCover?.SetSprite(LevelHelper.GetDefaultPackCover());
                         }
                     }
@@ -1159,40 +1179,86 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private IEnumerator Coroutine_PlayPreview(BeatmapLevel p_Level)
         {
-            if (m_SongPreviewPlayer == null)
-                m_SongPreviewPlayer = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefault();
-
-            if (m_SongPreviewPlayer == null || p_Level?.previewMediaData == null)
+            string l_TargetLevelId = p_Level?.levelID;
+            bool l_StartedPlayback = false;
+            try
             {
-                m_PreviewingLevelId = null;
-                yield break;
-            }
+                if (m_SongPreviewPlayer == null)
+                    m_SongPreviewPlayer = Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefault();
 
-            if (p_Level.previewMediaData is FileSystemPreviewMediaData l_FsData && !string.IsNullOrEmpty(l_FsData._previewAudioClipPath))
-            {
-                string l_Uri;
-                try { l_Uri = new Uri(l_FsData._previewAudioClipPath).AbsoluteUri; }
-                catch { l_Uri = "file:///" + l_FsData._previewAudioClipPath.Replace('\\', '/'); }
+                if (m_SongPreviewPlayer == null || p_Level?.previewMediaData == null)
+                    yield break;
 
-                using (var l_Req = UnityWebRequestMultimedia.GetAudioClip(l_Uri, AudioType.OGGVORBIS))
+                if (p_Level.previewMediaData is FileSystemPreviewMediaData l_FsData && !string.IsNullOrEmpty(l_FsData._previewAudioClipPath))
                 {
-                    yield return l_Req.SendWebRequest();
-                    if (l_Req.result == UnityWebRequest.Result.Success)
+                    string l_Uri;
+                    try { l_Uri = new Uri(l_FsData._previewAudioClipPath).AbsoluteUri; }
+                    catch { l_Uri = "file:///" + l_FsData._previewAudioClipPath.Replace('\\', '/'); }
+
+                    using (var l_Req = UnityWebRequestMultimedia.GetAudioClip(l_Uri, AudioType.OGGVORBIS))
                     {
-                        var l_Clip = DownloadHandlerAudioClip.GetContent(l_Req);
-                        if (l_Clip != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
-                            m_SongPreviewPlayer.CrossfadeTo(l_Clip, -3f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+                        yield return l_Req.SendWebRequest();
+                        if (l_Req.result == UnityWebRequest.Result.Success)
+                        {
+                            var l_Clip = DownloadHandlerAudioClip.GetContent(l_Req);
+                            if (l_Clip != null)
+                            {
+                                if (m_SongPreviewPlayer != null && string.Equals(m_PreviewingLevelId, l_TargetLevelId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    m_LoadedPreviewClip = l_Clip;
+                                    l_StartedPlayback = true;
+                                    m_SongPreviewPlayer.CrossfadeTo(l_Clip, -3f, p_Level.previewStartTime, p_Level.previewDuration, () =>
+                                    {
+                                        if (m_LoadedPreviewClip == l_Clip)
+                                            m_LoadedPreviewClip = null;
+                                        if (l_Clip != null)
+                                        {
+                                            try { UnityEngine.Object.Destroy(l_Clip); } catch { }
+                                        }
+                                    });
+                                }
+                                else
+                                {
+                                    try { UnityEngine.Object.Destroy(l_Clip); } catch { }
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    var l_Task = p_Level.previewMediaData.GetPreviewAudioClip();
+                    while (!l_Task.IsCompleted)
+                        yield return null;
+
+                    if (l_Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
+                        && l_Task.Result != null
+                        && m_SongPreviewPlayer != null
+                        && string.Equals(m_PreviewingLevelId, l_TargetLevelId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        l_StartedPlayback = true;
+                        m_SongPreviewPlayer.CrossfadeTo(l_Task.Result, -3f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
                     }
                 }
             }
-            else
+            finally
             {
-                var l_Task = p_Level.previewMediaData.GetPreviewAudioClip();
-                while (!l_Task.IsCompleted)
-                    yield return null;
+                m_PreviewCoroutine = null;
+                if (!l_StartedPlayback && string.Equals(m_PreviewingLevelId, l_TargetLevelId, StringComparison.OrdinalIgnoreCase))
+                {
+                    m_PreviewingLevelId = null;
+                    RefreshUI();
+                }
+            }
+        }
 
-                if (l_Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && l_Task.Result != null && m_SongPreviewPlayer != null && m_PreviewingLevelId == p_Level.levelID)
-                    m_SongPreviewPlayer.CrossfadeTo(l_Task.Result, -3f, p_Level.previewStartTime, p_Level.previewDuration, () => { });
+        private void DestroyLoadedPreviewClip()
+        {
+            if (m_LoadedPreviewClip != null)
+            {
+                var l_Clip = m_LoadedPreviewClip;
+                m_LoadedPreviewClip = null;
+                try { UnityEngine.Object.Destroy(l_Clip); } catch { }
             }
         }
 
@@ -1207,7 +1273,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             if (!string.IsNullOrEmpty(m_PreviewingLevelId))
             {
                 m_PreviewingLevelId = null;
-                try { m_SongPreviewPlayer?.CrossfadeToDefault(); } catch { }
+                if (m_SongPreviewPlayer != null && m_SongPreviewPlayer.isActiveAndEnabled)
+                {
+                    try { m_SongPreviewPlayer.CrossfadeToDefault(); } catch { DestroyLoadedPreviewClip(); }
+                }
+                else
+                {
+                    DestroyLoadedPreviewClip();
+                }
             }
         }
 
@@ -1410,7 +1483,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
             if (l_Lobby == null || !l_Lobby.IsInLobby)
                 return;
-            if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+            if (!l_Lobby.CanLocalSelectSong)
                 return;
 
             if (!LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out var l_Level))
@@ -1456,7 +1529,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 return;
             }
 
-            if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+            if (!l_Lobby.CanLocalSelectSong)
                 return;
 
             if (!LevelHelper.TryGetBeatmapLevel(l_Lobby.SelectedSong.LevelId, out var l_Level))
@@ -1477,7 +1550,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private void OnPickInSoloClicked()
         {
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
-            if (l_Lobby != null && !l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+            if (l_Lobby != null && !l_Lobby.CanLocalSelectSong)
                 return;
 
             StopSongPreview();

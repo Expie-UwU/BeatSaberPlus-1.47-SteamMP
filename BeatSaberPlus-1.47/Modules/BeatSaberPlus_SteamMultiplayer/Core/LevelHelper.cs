@@ -241,6 +241,9 @@ namespace ChatPlexMod_SteamMultiplayer.Core
                     return;
                 }
 
+                var l_Model = GetLevelsModel();
+                var l_Ent = GetEntitlementModel();
+
                 if (!IsCustomLevelId(p_LevelId))
                 {
                     bool l_Owned = await OwnsDlcLevelAsync(p_LevelId).ConfigureAwait(false);
@@ -251,7 +254,6 @@ namespace ChatPlexMod_SteamMultiplayer.Core
                     }
                 }
 
-                var l_Model = GetLevelsModel();
                 if (l_Model == null)
                 {
                     MainThreadDispatcher.Enqueue(() => p_Callback?.Invoke(l_Level, null));
@@ -261,7 +263,6 @@ namespace ChatPlexMod_SteamMultiplayer.Core
                 var l_DataVersion = BeatmapLevelDataVersion.Original;
                 try
                 {
-                    var l_Ent = GetEntitlementModel();
                     if (l_Ent != null)
                         l_DataVersion = await l_Ent.GetLevelDataVersionAsync(l_Level.levelID, CancellationToken.None).ConfigureAwait(false);
                 }

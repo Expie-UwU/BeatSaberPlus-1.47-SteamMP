@@ -9,8 +9,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// </summary>
     internal sealed class LeftPanelTabsStrip
     {
-        private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 1.0f);
-        private static readonly Color s_InactiveBg = new Color(0.14f, 0.17f, 0.24f, 0.92f);
+        private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 0.78f);
+        private static readonly Color s_InactiveBg = new Color(0.14f, 0.17f, 0.24f, 0.42f);
 
         private UISecondaryButton m_ModsBtn;
         private UISecondaryButton m_SongsBtn;
@@ -48,7 +48,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             .SetWidth(110f)
             .SetPadding(1)
             .SetSpacing(1.5f)
-            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.85f), true);
+            .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.30f), true);
 
             l_Strip.Refresh();
             return l_Strip;

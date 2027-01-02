@@ -14,8 +14,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 {
     internal static class UIStyles
     {
-        internal static readonly Color ListBGColor = new Color(0.06f, 0.09f, 0.16f, 0.85f);
-        internal static readonly Color TitleBarBgColor = new Color(0.10f, 0.18f, 0.32f, 0.90f);
+        internal static readonly Color ListBGColor = new Color(0.05f, 0.08f, 0.15f, 0.24f);
+        internal static readonly Color TitleBarBgColor = new Color(0.08f, 0.15f, 0.28f, 0.42f);
 
         private static Material s_NoGlowMat;
         private static Sprite s_RoundRectSprite;
@@ -586,6 +586,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             m_Interactable = p_Interactable;
             if (Element?.Button != null)
                 Element.Button.interactable = p_Interactable;
+            if (m_BgColor.HasValue)
+                ApplyBackgroundColor();
             return (TSelf)this;
         }
 
@@ -616,6 +618,37 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
 
         private bool m_CustomBgHooked;
 
+        internal static Color ComputeStateBackgroundColor(Color p_BaseColor, NoTransitionsButton.SelectionState p_State)
+        {
+            switch (p_State)
+            {
+                case NoTransitionsButton.SelectionState.Highlighted:
+                    return Color.Lerp(p_BaseColor, Color.white, 0.22f);
+                case NoTransitionsButton.SelectionState.Pressed:
+                    return Color.Lerp(p_BaseColor, Color.white, 0.35f);
+                case NoTransitionsButton.SelectionState.Disabled:
+                    p_BaseColor.a *= 0.45f;
+                    return p_BaseColor;
+                default:
+                    return p_BaseColor;
+            }
+        }
+
+        private Color ResolveCurrentBackgroundColor()
+        {
+            var l_Base = m_BgColor.Value;
+            if (Element?.Button != null)
+            {
+                if (!Element.Button.interactable)
+                    return ComputeStateBackgroundColor(l_Base, NoTransitionsButton.SelectionState.Disabled);
+                if (Element.Button is NoTransitionsButton l_Ntb)
+                    return ComputeStateBackgroundColor(l_Base, l_Ntb.selectionState);
+            }
+            if (!m_Interactable)
+                return ComputeStateBackgroundColor(l_Base, NoTransitionsButton.SelectionState.Disabled);
+            return l_Base;
+        }
+
         private void ApplyBackgroundColor()
         {
             if (!m_BgColor.HasValue || Element?.BgImage == null)
@@ -641,29 +674,13 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
                         if (!m_BgColor.HasValue || Element?.BgImage == null)
                             return;
                         Element.BgImage._gradient = false;
-                        switch (p_State)
-                        {
-                            case NoTransitionsButton.SelectionState.Highlighted:
-                                Element.BgImage.color = Color.Lerp(m_BgColor.Value, Color.white, 0.22f);
-                                break;
-                            case NoTransitionsButton.SelectionState.Pressed:
-                                Element.BgImage.color = Color.Lerp(m_BgColor.Value, Color.white, 0.35f);
-                                break;
-                            case NoTransitionsButton.SelectionState.Disabled:
-                                var l_Dis = m_BgColor.Value;
-                                l_Dis.a *= 0.45f;
-                                Element.BgImage.color = l_Dis;
-                                break;
-                            default:
-                                Element.BgImage.color = m_BgColor.Value;
-                                break;
-                        }
+                        Element.BgImage.color = ComputeStateBackgroundColor(m_BgColor.Value, p_State);
                     };
                 }
             }
 
             Element.BgImage._gradient = false;
-            Element.BgImage.color = m_BgColor.Value;
+            Element.BgImage.color = ResolveCurrentBackgroundColor();
         }
 
         private sealed class ButtonHost

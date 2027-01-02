@@ -13,13 +13,17 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
         private FloatingScreen m_Screen;
         private ImageView m_BackgroundImage;
         private ViewController m_CurrentVC;
+        private readonly bool m_HasBackground;
 
         internal RectTransform RTransform => m_Screen != null ? m_Screen.transform as RectTransform : null;
 
-        private FloatingPanelWrapper(FloatingScreen p_Screen)
+        private FloatingPanelWrapper(FloatingScreen p_Screen, bool p_HasBackground)
         {
             m_Screen = p_Screen;
-            m_BackgroundImage = m_Screen != null ? m_Screen.GetComponentInChildren<ImageView>(true) : null;
+            m_HasBackground = p_HasBackground;
+            m_BackgroundImage = (m_HasBackground && m_Screen != null)
+                ? m_Screen.GetComponentInChildren<ImageView>(true)
+                : null;
         }
 
         internal static FloatingPanelWrapper Create(
@@ -44,11 +48,14 @@ namespace ChatPlexMod_SteamMultiplayer.UI.Toolkit
             if (p_Parent != null)
                 l_Screen.transform.SetParent(p_Parent, true);
 
-            return new FloatingPanelWrapper(l_Screen);
+            return new FloatingPanelWrapper(l_Screen, p_HasBackground);
         }
 
         internal void SetBackgroundColor(Color p_Color)
         {
+            if (!m_HasBackground)
+                return;
+
             if (m_BackgroundImage == null && m_Screen != null)
                 m_BackgroundImage = m_Screen.GetComponentInChildren<ImageView>(true);
 

@@ -15,10 +15,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// </summary>
     internal sealed class LobbyModifiersView : SteamMPViewController
     {
-        private static readonly Color s_ActivePosBg = new Color(0.08f, 0.52f, 0.34f, 1.0f);
-        private static readonly Color s_ActiveNegBg = new Color(0.68f, 0.40f, 0.08f, 1.0f);
-        private static readonly Color s_ActiveNeuBg = new Color(0.10f, 0.54f, 0.94f, 1.0f);
-        private static readonly Color s_InactiveBg  = new Color(0.16f, 0.19f, 0.26f, 0.92f);
+        private static readonly Color s_ActivePosBg = new Color(0.08f, 0.52f, 0.34f, 0.76f);
+        private static readonly Color s_ActiveNegBg = new Color(0.68f, 0.40f, 0.08f, 0.76f);
+        private static readonly Color s_ActiveNeuBg = new Color(0.10f, 0.54f, 0.94f, 0.76f);
+        private static readonly Color s_InactiveBg  = new Color(0.14f, 0.18f, 0.26f, 0.38f);
 
         private LeftPanelTabsStrip m_Tabs;
         private UIText m_ScoreInfoText;
@@ -227,7 +227,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             )
             .SetSpacing(1.0f)
             .SetPadding(2)
-            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
+            .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.22f), true)
             .BuildUI(transform);
 
             SMLoc.OnLanguageChanged += RefreshUI;

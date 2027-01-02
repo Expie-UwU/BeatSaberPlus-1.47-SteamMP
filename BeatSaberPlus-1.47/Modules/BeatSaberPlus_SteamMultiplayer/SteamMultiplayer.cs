@@ -160,14 +160,10 @@ namespace ChatPlexMod_SteamMultiplayer
         private UI.PlayersResultsView m_PlayersResultsView;
         private ELeftPanelMode m_LeftPanelMode = ELeftPanelMode.Modifiers;
 
-        private Transform m_HudRoot;
-        private FloatingPanelWrapper m_HudPanel;
-        private UI.ScoreboardHUDView m_HudView;
-        private Vector3 m_HudPanelBaseScale = Vector3.one;
-
         private Transform m_RankRoot;
         private FloatingPanelWrapper m_RankPanel;
         private RankHUDView m_RankView;
+        private Vector3 m_RankPanelBaseScale = Vector3.one;
 
         private Transform m_BannerRoot;
         private FloatingPanelWrapper m_BannerPanel;
@@ -189,7 +185,7 @@ namespace ChatPlexMod_SteamMultiplayer
             protected override void OnViewCreation()
             {
                 UITemplates.FullRectLayout(
-                    UIText.Make("1/1")
+                    UIText.Make(string.IsNullOrEmpty(m_LastRenderedText) ? "1/1" : m_LastRenderedText)
                         .SetAlign(TextAlignmentOptions.Center)
                         .SetFontSize(8.5f)
                         .Bind(ref m_Text)
@@ -281,7 +277,7 @@ namespace ChatPlexMod_SteamMultiplayer
                         .Bind(ref m_Text)
                 )
                 .SetPadding(2)
-                .SetBackground(true, new Color(0.12f, 0.14f, 0.22f, 0.85f), true)
+                .SetBackground(true, new Color(0.06f, 0.10f, 0.18f, 0.40f), true)
                 .BuildUI(transform);
             }
 
@@ -297,6 +293,7 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void OnEnable()
         {
+            BeatSaverApiClient.InitializeMainThreadPaths();
             LobbyManager = new SteamLobbyManager();
             Transport = new SteamP2PTransport(LobbyManager);
             LobbyManager.Transport = Transport;
@@ -398,7 +395,7 @@ namespace ChatPlexMod_SteamMultiplayer
         internal void OnMainMenuActivated()
         {
             TryRegisterMenuButton();
-            if (m_HudPanel == null)
+            if (m_RankPanel == null)
                 CreateHUD();
             if (m_BannerPanel == null)
                 CreateBanner();
@@ -504,33 +501,22 @@ namespace ChatPlexMod_SteamMultiplayer
             MainThreadDispatcher.Enqueue(() =>
             {
                 float l_Scale = Mathf.Clamp(SMConfig.Instance.HUDScale, 0.5f, 1.5f);
-                float l_Opacity = Mathf.Clamp01(SMConfig.Instance.HUDOpacity);
 
-                if (m_HudRoot != null)
+                if (m_RankRoot != null)
                 {
-                    m_HudRoot.localScale = Vector3.one;
+                    m_RankRoot.localScale = Vector3.one;
                     if (GameLifecycle.ActiveScene == GameScene.Playing)
                     {
-                        bool l_ShowHud = SMConfig.Instance.ShowInGameHUD && LobbyManager != null && LobbyManager.IsInLobby;
-                        m_HudRoot.gameObject.SetActive(l_ShowHud);
+                        bool l_ShowRank = (GameplaySync != null && GameplaySync.IsSpectating)
+                            || (SMConfig.Instance.ShowInGameHUD && LobbyManager != null && LobbyManager.IsInLobby);
+                        m_RankRoot.gameObject.SetActive(l_ShowRank);
                     }
                 }
 
-                if (m_HudPanel != null)
-                {
-                    m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, l_Opacity));
-                    if (m_HudPanel.RTransform != null)
-                        m_HudPanel.RTransform.localScale = m_HudPanelBaseScale * l_Scale;
-                }
+                if (m_RankPanel != null && m_RankPanel.RTransform != null)
+                    m_RankPanel.RTransform.localScale = m_RankPanelBaseScale * l_Scale;
 
-                if (m_RankRoot != null && GameLifecycle.ActiveScene == GameScene.Playing)
-                {
-                    bool l_ShowRank = (GameplaySync != null && GameplaySync.IsSpectating)
-                        || (SMConfig.Instance.ShowInGameHUD && LobbyManager != null && LobbyManager.IsInLobby);
-                    m_RankRoot.gameObject.SetActive(l_ShowRank);
-                }
-
-                m_HudView?.RefreshScores(true);
+                RefreshUnderTrackRank(true);
                 AvatarSync?.RefreshFromConfig();
                 m_LobbyView?.RefreshUI();
                 m_SongListView?.RenderPage();
@@ -542,7 +528,7 @@ namespace ChatPlexMod_SteamMultiplayer
             TryRegisterMenuButton();
             Transport?.EnsureInitialized();
             LobbyManager?.EnsureInitialized();
-            if (m_HudRoot == null)
+            if (m_RankRoot == null)
                 CreateHUD();
             if (m_BannerRoot == null)
                 CreateBanner();
@@ -562,7 +548,6 @@ namespace ChatPlexMod_SteamMultiplayer
             m_SongListView?.RenderPage();
             m_SettingsView?.RefreshUI();
             m_PlayersResultsView?.RefreshUI();
-            m_HudView?.RefreshScores();
             RefreshUnderTrackRank(true);
             MainThreadDispatcher.Enqueue(() =>
             {
@@ -575,7 +560,6 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void OnLobbyScoreChanged()
         {
-            m_HudView?.RefreshScores();
             RefreshUnderTrackRank(false);
 
             if (GameLifecycle.ActiveScene == GameScene.Menu
@@ -597,7 +581,6 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void OnSpectatorStateChanged(bool p_IsSpectating, ESpectatorViewPreset p_Preset)
         {
-            m_HudView?.RefreshScores(true);
             RefreshUnderTrackRank();
         }
 
@@ -670,12 +653,6 @@ namespace ChatPlexMod_SteamMultiplayer
             m_SpectateTotal = p_Total;
             MainThreadDispatcher.Enqueue(() =>
             {
-                if (m_HudRoot != null)
-                {
-                    m_HudRoot.position = p_Spectating ? p_SpecOrigin : Vector3.zero;
-                    m_HudRoot.rotation = p_Spectating ? p_SpecRot : Quaternion.identity;
-                }
-
                 if (m_RankRoot != null)
                 {
                     m_RankRoot.position = p_Spectating ? p_SpecOrigin : Vector3.zero;
@@ -723,7 +700,7 @@ namespace ChatPlexMod_SteamMultiplayer
                 MainThreadDispatcher.Enqueue(() => PresentLobby());
             }
 
-            if (m_HudRoot == null)
+            if (m_RankRoot == null)
                 return;
 
             bool l_Show = p_Scene == GameScene.Playing
@@ -731,14 +708,9 @@ namespace ChatPlexMod_SteamMultiplayer
                 && LobbyManager != null
                 && LobbyManager.IsInLobby;
 
-            m_HudRoot.gameObject.SetActive(l_Show);
-            if (m_RankRoot != null)
-                m_RankRoot.gameObject.SetActive(l_Show);
+            m_RankRoot.gameObject.SetActive(l_Show);
             if (l_Show)
-            {
-                m_HudView?.RefreshScores();
                 RefreshUnderTrackRank();
-            }
         }
 
         private void RefreshUnderTrackRank(bool p_Force = true)
@@ -825,30 +797,6 @@ namespace ChatPlexMod_SteamMultiplayer
         {
             try
             {
-                m_HudRoot = new GameObject("SteamMP_ScoreboardHUD").transform;
-                UnityEngine.Object.DontDestroyOnLoad(m_HudRoot);
-
-                m_HudPanel = FloatingPanelWrapper.Create(
-                    "SteamMPScoreboard",
-                    m_HudRoot,
-                    new Vector2(100f, 44f),
-                    new Vector3(-2.35f, 2.25f, 3.4f),
-                    new Vector3(-8f, -30f, 0f),
-                    140f,
-                    true
-                );
-                m_HudPanel.SetBackgroundColor(new Color(0f, 0f, 0f, Mathf.Clamp01(SMConfig.Instance.HUDOpacity)));
-                m_HudRoot.localScale = Vector3.one;
-                if (m_HudPanel.RTransform != null)
-                {
-                    m_HudPanelBaseScale = m_HudPanel.RTransform.localScale;
-                    m_HudPanel.RTransform.localScale = m_HudPanelBaseScale * Mathf.Clamp(SMConfig.Instance.HUDScale, 0.5f, 1.5f);
-                }
-
-                m_HudView = BeatSaberUI.CreateViewController<UI.ScoreboardHUDView>();
-                m_HudPanel.SetViewController(m_HudView);
-                m_HudRoot.gameObject.SetActive(false);
-
                 m_RankRoot = new GameObject("SteamMP_RankHUD").transform;
                 UnityEngine.Object.DontDestroyOnLoad(m_RankRoot);
 
@@ -861,6 +809,12 @@ namespace ChatPlexMod_SteamMultiplayer
                     140f,
                     false
                 );
+                m_RankRoot.localScale = Vector3.one;
+                if (m_RankPanel.RTransform != null)
+                {
+                    m_RankPanelBaseScale = m_RankPanel.RTransform.localScale;
+                    m_RankPanel.RTransform.localScale = m_RankPanelBaseScale * Mathf.Clamp(SMConfig.Instance.HUDScale, 0.5f, 1.5f);
+                }
 
                 m_RankView = BeatSaberUI.CreateViewController<RankHUDView>();
                 m_RankPanel.SetViewController(m_RankView);
@@ -876,23 +830,14 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void DestroyHUD()
         {
-            if (m_HudRoot == null)
+            if (m_RankRoot == null)
                 return;
 
-            m_HudPanel?.Destroy();
-            m_HudPanel = null;
-            m_HudView = null;
-            UnityEngine.Object.Destroy(m_HudRoot.gameObject);
-            m_HudRoot = null;
-
-            if (m_RankRoot != null)
-            {
-                m_RankPanel?.Destroy();
-                m_RankPanel = null;
-                m_RankView = null;
-                UnityEngine.Object.Destroy(m_RankRoot.gameObject);
-                m_RankRoot = null;
-            }
+            m_RankPanel?.Destroy();
+            m_RankPanel = null;
+            m_RankView = null;
+            UnityEngine.Object.Destroy(m_RankRoot.gameObject);
+            m_RankRoot = null;
         }
 
         private static void EnsureInputModuleEnabled()
@@ -1082,10 +1027,21 @@ namespace ChatPlexMod_SteamMultiplayer
             {
                 try
                 {
+                    if (!IsSelectingSongInSolo)
+                        return;
+
                     var l_GameMFC = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
-                    if (l_GameMFC != null
-                        && l_GameMFC._soloFreePlayFlowCoordinator != null
-                        && l_GameMFC._childFlowCoordinator != l_GameMFC._soloFreePlayFlowCoordinator)
+                    if (l_GameMFC == null || l_GameMFC._soloFreePlayFlowCoordinator == null)
+                    {
+                        IsSelectingSongInSolo = false;
+                        Logger.Instance?.Warning("[SteamMultiplayer.OpenNativeSoloSongPicker] MainFlowCoordinator or _soloFreePlayFlowCoordinator unavailable.");
+                        RefreshAvatarMenuVisibility();
+                        UpdateBanner();
+                        PresentLobby();
+                        return;
+                    }
+
+                    if (l_GameMFC._childFlowCoordinator != l_GameMFC._soloFreePlayFlowCoordinator)
                     {
                         l_GameMFC.PresentFlowCoordinator(
                             l_GameMFC._soloFreePlayFlowCoordinator,
@@ -1101,12 +1057,36 @@ namespace ChatPlexMod_SteamMultiplayer
                 }
                 catch (Exception l_Ex)
                 {
+                    IsSelectingSongInSolo = false;
                     Logger.Instance?.Error("[SteamMultiplayer.OpenNativeSoloSongPicker] Error:");
                     Logger.Instance?.Error(l_Ex);
+                    RefreshAvatarMenuVisibility();
+                    UpdateBanner();
+                    PresentLobby();
                 }
             }
 
-            DismissLobby(true, OpenSoloNow);
+            DismissLobby(true, () =>
+            {
+                var l_Main = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                if (l_Main != null && l_Main.isInTransition)
+                {
+                    m_PendingPresentCoroutine = MainThreadDispatcher.StartCoroutineSafe(
+                        Coroutine_RunAfterMainFlowTransition(
+                            OpenSoloNow,
+                            true,
+                            () =>
+                            {
+                                IsSelectingSongInSolo = false;
+                                RefreshAvatarMenuVisibility();
+                                UpdateBanner();
+                            })
+                    );
+                    return;
+                }
+
+                OpenSoloNow();
+            });
         }
 
         private void CreateBanner()
@@ -1140,12 +1120,13 @@ namespace ChatPlexMod_SteamMultiplayer
 
         private void UpdateBanner()
         {
-            bool l_Show = GameLifecycle.ActiveScene == GameScene.Menu
-                && LobbyManager != null
-                && LobbyManager.IsInLobby;
-
             MainThreadDispatcher.Enqueue(() =>
             {
+                var l_Lobby = LobbyManager;
+                bool l_Show = GameLifecycle.ActiveScene == GameScene.Menu
+                    && l_Lobby != null
+                    && l_Lobby.IsInLobby;
+
                 if (l_Show && m_BannerPanel == null && BeatSaberUI.MainFlowCoordinator != null)
                     CreateBanner();
 
@@ -1157,17 +1138,18 @@ namespace ChatPlexMod_SteamMultiplayer
                 if (!l_Show)
                     return;
 
-                if (LobbyManager.IsCountingDown)
+                string l_RawSongName = l_Lobby.SelectedSong?.SongName ?? "No song selected";
+                if (l_Lobby.IsCountingDown)
                 {
-                    string l_SafeSong = UI.ScoreFormatHelper.EscapeTMP(LobbyManager.SelectedSong.SongName);
-                    m_BannerView?.SetStatus($"<b><color=#FFCC33>STARTING IN {LobbyManager.CountdownSecondsLeft}...</color></b>  |  {l_SafeSong}");
+                    string l_SafeSong = UI.ScoreFormatHelper.EscapeTMP(l_RawSongName);
+                    m_BannerView?.SetStatus($"<b><color=#FFCC33>STARTING IN {l_Lobby.CountdownSecondsLeft}...</color></b>  |  {l_SafeSong}");
                     return;
                 }
 
-                var l_Members = LobbyManager.GetMembersSnapshot();
+                var l_Members = l_Lobby.GetMembersSnapshot();
                 var l_Host = UI.ScoreFormatHelper.EscapeTMP(l_Members.FirstOrDefault(m => m.IsHost)?.Name ?? "Host");
-                var l_SongTitle = UI.ScoreFormatHelper.EscapeTMP(LobbyManager.SelectedSong.SongName);
-                var l_Text = LobbyManager.IsHost
+                var l_SongTitle = UI.ScoreFormatHelper.EscapeTMP(l_RawSongName);
+                var l_Text = l_Lobby.IsHost
                     ? $"Now hosting {l_Host} ({l_Members.Count}p)  |  {(IsSelectingSongInSolo ? "Pick a song & press SELECT" : $"Song: {l_SongTitle}")}"
                     : $"Connected to {l_Host} ({l_Members.Count}p)  |  Song: {l_SongTitle}";
 

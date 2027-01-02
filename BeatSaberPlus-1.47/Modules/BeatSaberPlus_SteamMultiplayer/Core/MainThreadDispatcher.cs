@@ -59,39 +59,33 @@ namespace ChatPlexMod_SteamMultiplayer.Core
             if (p_Routine == null)
                 return null;
 
-            if (s_Instance == null || !s_Instance)
+            if (!IsMainThread)
             {
-                if (IsMainThread)
-                    EnsureInitialized();
-                else
-                {
-                    Enqueue(() => StartCoroutineSafe(p_Routine));
-                    return null;
-                }
+                Enqueue(() => StartCoroutineSafe(p_Routine));
+                return null;
             }
+
+            if (s_Instance == null || !s_Instance)
+                EnsureInitialized();
 
             return s_Instance != null && s_Instance ? s_Instance.StartCoroutine(p_Routine) : null;
         }
 
         internal static void StopCoroutineSafe(Coroutine p_Coroutine)
         {
-            if (p_Coroutine == null || s_Instance == null || !s_Instance)
+            if (p_Coroutine == null)
                 return;
 
-            if (IsMainThread)
+            if (!IsMainThread)
             {
-                try { s_Instance.StopCoroutine(p_Coroutine); } catch { }
+                Enqueue(() => StopCoroutineSafe(p_Coroutine));
+                return;
             }
-            else
-            {
-                Enqueue(() =>
-                {
-                    if (s_Instance != null && s_Instance)
-                    {
-                        try { s_Instance.StopCoroutine(p_Coroutine); } catch { }
-                    }
-                });
-            }
+
+            if (s_Instance == null || !s_Instance)
+                return;
+
+            try { s_Instance.StopCoroutine(p_Coroutine); } catch { }
         }
 
         private void Awake()

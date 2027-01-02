@@ -198,7 +198,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 while (l_JsonRead < MaxPacketsPerFrame && SteamNetworking.IsP2PPacketAvailable(out uint l_MsgSize, Channel))
                 {
                     if (l_MsgSize == 0)
-                        break;
+                    {
+                        if (!SteamNetworking.ReadP2PPacket(m_RecvBuffer, (uint)m_RecvBuffer.Length, out _, out _, Channel))
+                            break;
+                        ++l_JsonRead;
+                        continue;
+                    }
 
                     if (l_MsgSize > MaxJsonPacketSize)
                     {
@@ -237,7 +242,12 @@ namespace ChatPlexMod_SteamMultiplayer.Network
                 while (l_BinRead < MaxPacketsPerFrame && SteamNetworking.IsP2PPacketAvailable(out uint l_BinSize, BinaryChannel))
                 {
                     if (l_BinSize == 0)
-                        break;
+                    {
+                        if (!SteamNetworking.ReadP2PPacket(m_BinaryRecvBuffer, (uint)m_BinaryRecvBuffer.Length, out _, out _, BinaryChannel))
+                            break;
+                        ++l_BinRead;
+                        continue;
+                    }
 
                     if (l_BinSize > MaxBinaryPacketSize)
                     {

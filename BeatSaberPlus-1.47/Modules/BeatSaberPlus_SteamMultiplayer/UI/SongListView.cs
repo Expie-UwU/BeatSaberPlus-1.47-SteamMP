@@ -25,10 +25,10 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             Recent = 2
         }
 
-        private static readonly Color s_CardBg         = new Color(0.08f, 0.11f, 0.19f, 0.78f);
-        private static readonly Color s_SelectedCardBg = new Color(0.09f, 0.28f, 0.48f, 0.92f);
-        private static readonly Color s_ActiveChipBg   = new Color(0.10f, 0.56f, 0.96f, 1.0f);
-        private static readonly Color s_IdleChipBg     = new Color(0.16f, 0.19f, 0.26f, 0.92f);
+        private static readonly Color s_CardBg         = new Color(0.07f, 0.10f, 0.18f, 0.30f);
+        private static readonly Color s_SelectedCardBg = new Color(0.09f, 0.28f, 0.48f, 0.58f);
+        private static readonly Color s_ActiveChipBg   = new Color(0.10f, 0.56f, 0.96f, 0.78f);
+        private static readonly Color s_IdleChipBg     = new Color(0.14f, 0.18f, 0.26f, 0.46f);
 
         private sealed class SongCardSlot
         {
@@ -196,7 +196,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             UITemplates.FullRectLayout(l_Rows.ToArray())
                 .SetSpacing(0.95f)
                 .SetPadding(2)
-                .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
+                .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.22f), true)
                 .BuildUI(transform);
 
             SubscribeSongsLoaded();
@@ -447,7 +447,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
             if (l_Lobby == null || !l_Lobby.IsInLobby)
                 return;
-            if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+            if (!l_Lobby.CanLocalSelectSong)
                 return;
             if (m_Filtered.Count == 0)
                 return;
@@ -474,7 +474,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     return;
 
                 var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
-                bool l_CanPick = l_Lobby != null && l_Lobby.IsInLobby && (l_Lobby.IsHost || SMConfig.Instance.AllowClientSongSelect);
+                bool l_CanPick = l_Lobby != null && l_Lobby.CanLocalSelectSong;
                 string l_SelectedId = l_Lobby?.SelectedSong?.LevelId ?? string.Empty;
                 var l_DefaultCover = LevelHelper.GetDefaultPackCover();
 
@@ -641,7 +641,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             var l_Lobby = SteamMultiplayer.Instance?.LobbyManager;
             if (p_Level == null || l_Lobby == null || !l_Lobby.IsInLobby)
                 return;
-            if (!l_Lobby.IsHost && !SMConfig.Instance.AllowClientSongSelect)
+            if (!l_Lobby.CanLocalSelectSong)
                 return;
 
             var l_Chars = p_Level.GetCharacteristics(GameplayType.BeatSaber);

@@ -29,6 +29,11 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             if (__instance._gameState != StandardLevelGameplayManager.GameState.Playing)
                 return true;
 
+            // Always close non-blocking pause overlay on real fail (both when entering spectator mode
+            // and when failing as the last alive / solo player so Pause UI never lingers over fail dissolve).
+            if (NonBlockingPauseState.IsOpen)
+                NonBlockingPauseState.ForceCloseIfOpen(p_ReturningToMenu: false);
+
             if (l_MP.GameplaySync.TryEnterSpectatorMode(__instance))
                 return false;
 
@@ -156,6 +161,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         internal static bool IsOpen { get; private set; }
         internal static float LastStateChangeTime { get; private set; } = -10f;
         private static bool s_DisabledSabersByUs;
+        private static bool s_SentPausedByUs;
         private static PauseMenuManager s_ActiveMenu;
 
         internal static bool ShouldUseNonBlockingPause()
@@ -172,12 +178,16 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             IsOpen = true;
             s_ActiveMenu = p_Menu;
             s_DisabledSabersByUs = false;
+            s_SentPausedByUs = false;
             LastStateChangeTime = Time.realtimeSinceStartup;
 
             var l_MP = SteamMultiplayer.Instance;
             bool l_Spectating = l_MP?.GameplaySync != null && l_MP.GameplaySync.IsSpectating;
             if (!l_Spectating && l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby)
+            {
+                s_SentPausedByUs = true;
                 l_MP.LobbyManager.SetLocalPaused(true);
+            }
 
             if (!l_Spectating)
             {
@@ -198,8 +208,10 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         internal static void Close(PauseMenuManager p_Menu, bool p_ReturningToMenu)
         {
             var l_Menu = p_Menu != null ? p_Menu : s_ActiveMenu;
+            bool l_WasPausedByUs = s_SentPausedByUs;
             IsOpen = false;
             s_ActiveMenu = null;
+            s_SentPausedByUs = false;
             LastStateChangeTime = Time.realtimeSinceStartup;
 
             if (l_Menu != null && l_Menu)
@@ -231,7 +243,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
             {
                 var l_MP = SteamMultiplayer.Instance;
                 bool l_Spectating = l_MP?.GameplaySync != null && l_MP.GameplaySync.IsSpectating;
-                if (!l_Spectating && l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby)
+                if ((l_WasPausedByUs || !l_Spectating) && l_MP?.LobbyManager != null && l_MP.LobbyManager.IsInLobby)
                     l_MP.LobbyManager.SetLocalPaused(false);
             }
         }
@@ -248,6 +260,7 @@ namespace ChatPlexMod_SteamMultiplayer.Patches
         {
             IsOpen = false;
             s_DisabledSabersByUs = false;
+            s_SentPausedByUs = false;
             s_ActiveMenu = null;
             LastStateChangeTime = -10f;
         }

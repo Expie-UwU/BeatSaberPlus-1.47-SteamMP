@@ -1,16 +1,16 @@
-# SteamMP Multiplayer v1.6.0 & Suite — Beat Saber 1.47.0
+# SteamMP Multiplayer v1.6.1 & Suite — Beat Saber 1.47.0
 
 **Authors:** Expie-UwU, neon, hydrogen, helium
 
-Open-source **standalone Steam P2P multiplayer mod** (`SteamMP_Multiplayer` v1.6.0 — **BeatMods / BSManager ready**, zero `ChatPlexSDK_BS` dependency) plus optional Unity 6 / URP utility modules for **Beat Saber 1.47.0**, bundled alongside official **[Camera2 v0.7.0-beta+1.47.0](https://github.com/kinsi55/CS_BeatSaber_Camera2/releases/tag/v0.7.0-beta)** by **kinsi55**.
+Open-source **standalone Steam P2P multiplayer mod** (`SteamMP_Multiplayer` v1.6.1 — **BeatMods / BSManager ready**, zero `ChatPlexSDK_BS` dependency) plus optional Unity 6 / URP utility modules for **Beat Saber 1.47.0**, bundled alongside official **[Camera2 v0.7.0-beta+1.47.0](https://github.com/kinsi55/CS_BeatSaber_Camera2/releases/tag/v0.7.0-beta)** by **kinsi55**.
 
 > Utility modules are based on open-source [BeatSaberPlus](https://github.com/hardcpp/BeatSaberPlus) by **hardcpp**. `Camera2` in release bundles is the official upstream build from [kinsi55/CS_BeatSaber_Camera2](https://github.com/kinsi55/CS_BeatSaber_Camera2/releases/tag/v0.7.0-beta) (our temporary 1.47.0 fork is retired now that upstream supports 1.47.0 natively).
 
-## Standalone BeatMods-Ready Mod (`SteamMP_Multiplayer` v1.6.0)
+## Standalone BeatMods-Ready Mod (`SteamMP_Multiplayer` v1.6.1)
 
 | DLL | Version | BeatMods Dependencies | Description |
 | :--- | :--- | :--- | :--- |
-| `SteamMP_Multiplayer.dll` | `1.6.0` | `BSIPA ^4.3.0`, `BeatSaberMarkupLanguage ^1.14.0`, `SongCore ^3.17.0` | Standalone Steam P2P multiplayer: lobbies, 60 Hz 3D avatars, native sabers, BeatSaver auto-download, Free Difficulty/Modifiers, post-fail spectator mode, always-on non-blocking pause & native BSML menu integration |
+| `SteamMP_Multiplayer.dll` | `1.6.1` | `BSIPA ^4.3.0`, `BeatSaberMarkupLanguage ^1.14.0`, `SongCore ^3.17.0` | Standalone Steam P2P multiplayer: lobbies, 60 Hz 3D avatars, native sabers, BeatSaver auto-download, Free Difficulty/Modifiers, post-fail spectator mode, always-on non-blocking pause & native BSML menu integration |
 
 ### Optional Suite Modules & Recommended Camera Mod
 
@@ -40,7 +40,7 @@ Open-source **standalone Steam P2P multiplayer mod** (`SteamMP_Multiplayer` v1.6
   - `Ready` uses Beat Saber's native `BasicUIAudioManager` click (`MenuClick0`), with embedded CC0 fallback.
   - `Cancel`, `Start Request`, `Join`, `Leave`, and `Chat` use embedded CC0 1.0 WAV cues. Zero copyrighted Beat Saber audio assets are distributed.
 - **Version & Update Checks**: Flags incompatible friend protocol versions (`[OLD VER]`) in the lobby and checks GitHub Releases for newer versions.
-- **In-Game HUD & Vanilla Player Setup**: Live scoreboard, under-track `a/n` rank indicator, and quick access to vanilla Beat Saber `Player Options / Environments / Colors`.
+- **In-Game Rank HUD & Clean Visuals**: Compact top `a/n` rank indicator (no intrusive in-game scoreboard overlay), dimmed low-glare player podiums, translucent lobby panels with non-overlapping 3D avatar arcs, and quick access to vanilla Beat Saber `Player Options / Environments / Colors`.
 - **1.47.0 / URP Audited Utility Modules**: `GameTweaker`, `NoteTweaker`, `MenuMusic`, `SongChartVisualizer`, and `SongOverlay` audited and verified on Beat Saber 1.47.0 (Unity 6 / URP).
 - **Official Camera2 `v0.7.0-beta+1.47.0` Compatibility**: Works seamlessly alongside Kinsi55's official Unity 6 / URP `Camera2` (`playerSpace` tracking automatically follows `SteamMP` spectator camera presets).
 
@@ -50,7 +50,7 @@ BSIPA is **no longer bundled** in this repository or releases — use official *
 
 1. In **BSManager**, select **Beat Saber 1.47.0**, open the **Mods** tab, and install official **BSIPA (4.3.8+)**, **BSML (1.14.0+)**, and **SongCore (3.17.0+)**.
 2. Choose one of the archives from the [Releases](../../releases) page:
-   - **`SteamMP_Multiplayer-1.6.0-bs1.47.0-*.zip`** — standalone `SteamMP_Multiplayer.dll` only (BeatMods-ready, zero `ChatPlexSDK_BS`).
+   - **`SteamMP_Multiplayer-1.6.1-bs1.47.0-*.zip`** — standalone `SteamMP_Multiplayer.dll` only (BeatMods-ready, zero `ChatPlexSDK_BS`).
    - **`BeatSaberPlus-1.47-SteamMP.zip`** — full optional suite + official **`Camera2 v0.7.0-beta+1.47.0`** (8 clean plugin DLLs, ready for BSManager drag & drop).
    - **`BeatSaberPlus-1.47-SteamMP-FriendFull.zip`** — all-in-one friend pack (deps + suite + official **`Camera2 v0.7.0-beta+1.47.0`**) with **`Install_Update_RemoveOldFork.bat`**, which automatically removes any old `Camera2` fork / legacy `BeatSaberPlus_*.dll` files and copies fresh plugins.
    - **`Camera2-0.7.0-beta+1.47.0.dll`** — official upstream `Camera2` binary by **kinsi55** (place in `Plugins/Camera2.dll`).

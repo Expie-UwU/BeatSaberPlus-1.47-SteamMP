@@ -7,7 +7,7 @@
         <PluginName>SteamMP Multiplayer</PluginName>
         <PluginHint>BeatSaberPlus_SteamMultiplayer.Plugin</PluginHint>
         <Authors>Expie-UwU</Authors>
-        <Version>1.6.0</Version>
+        <Version>1.6.1</Version>
         <GameVersion>1.47.0</GameVersion>
         <Description>Play Beat Saber co-op with Steam friends via Steam Lobbies &amp; P2P: real-time 3D avatars, native sabers, BeatSaver auto-download, Free Difficulty/Modifiers, spectator mode, and no-desync pause.</Description>
         <ProjectHome>https://github.com/Expie-UwU/BeatSaberPlus-1.47-SteamMP</ProjectHome>

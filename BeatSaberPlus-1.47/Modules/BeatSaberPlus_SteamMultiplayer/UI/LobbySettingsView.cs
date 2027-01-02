@@ -11,8 +11,8 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     /// </summary>
     internal sealed class LobbySettingsView : SteamMPViewController
     {
-        private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 1.0f);
-        private static readonly Color s_InactiveBg = new Color(0.16f, 0.19f, 0.26f, 0.92f);
+        private static readonly Color s_ActiveBg   = new Color(0.10f, 0.56f, 0.96f, 0.78f);
+        private static readonly Color s_InactiveBg = new Color(0.14f, 0.18f, 0.26f, 0.42f);
 
         private LeftPanelTabsStrip m_Tabs;
 
@@ -21,7 +21,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
         private UISecondaryButton m_LangRuBtn;
 
         private UIText m_ShowInGameHUDLabel;
-        private UIText m_CompactHUDLabel;
         private UIText m_ShowAvatarsLabel;
         private UIText m_ShowNameTagsLabel;
         private UIText m_ShowPodiumsLabel;
@@ -38,11 +37,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private UIText m_MaxPlayersLabel;
         private UIText m_HUDScaleLabel;
-        private UIText m_HUDOpacityLabel;
         private UIText m_FooterText;
 
         private UIToggle m_ShowInGameHUDToggle;
-        private UIToggle m_CompactHUDToggle;
         private UIToggle m_ShowAvatarsToggle;
         private UIToggle m_ShowNameTagsToggle;
         private UIToggle m_ShowPodiumsToggle;
@@ -59,7 +56,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
         private UISlider m_MaxPlayersSlider;
         private UISlider m_HUDScaleSlider;
-        private UISlider m_HUDOpacitySlider;
 
         private bool m_PreventChanges;
 
@@ -156,12 +152,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(110f)
                 .SetPadding(1)
                 .SetSpacing(2f)
-                .SetBackground(true, new Color(0.08f, 0.12f, 0.22f, 0.72f), true),
+                .SetBackground(true, new Color(0.06f, 0.10f, 0.19f, 0.28f), true),
 
                 UIHLayout.Make(
                     UIVLayout.Make(
-                        MakeToggleRow("In-Game HUD",      l_Cfg.ShowInGameHUD,        ref m_ShowInGameHUDLabel,    ref m_ShowInGameHUDToggle,        _ => OnSettingChanged()),
-                        MakeToggleRow("Compact HUD",      l_Cfg.CompactHUD,           ref m_CompactHUDLabel,       ref m_CompactHUDToggle,           _ => OnSettingChanged()),
+                        MakeToggleRow("Rank HUD",         l_Cfg.ShowInGameHUD,        ref m_ShowInGameHUDLabel,    ref m_ShowInGameHUDToggle,        _ => OnSettingChanged()),
                         MakeToggleRow("3D Avatars",       l_Cfg.ShowAvatars,          ref m_ShowAvatarsLabel,      ref m_ShowAvatarsToggle,          _ => OnSettingChanged()),
                         MakeToggleRow("Avatar NameTags",  l_Cfg.ShowNameTags,         ref m_ShowNameTagsLabel,     ref m_ShowNameTagsToggle,         _ => OnSettingChanged()),
                         MakeToggleRow("3D Podiums",       l_Cfg.ShowPodiums,          ref m_ShowPodiumsLabel,      ref m_ShowPodiumsToggle,          _ => OnSettingChanged()),
@@ -188,7 +183,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 .SetWidth(110f)
                 .SetPadding(1)
                 .SetSpacing(1.5f)
-                .SetBackground(true, new Color(0.08f, 0.11f, 0.19f, 0.65f), true),
+                .SetBackground(true, new Color(0.06f, 0.09f, 0.16f, 0.26f), true),
 
                 UIVLayout.Make(
                     MakeSliderRow(
@@ -201,28 +196,19 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                         _ => OnSettingChanged()
                     ),
                     MakeSliderRow(
-                        "HUD Scale",
+                        "Rank HUD Scale",
                         0.5f, 1.5f, 0.05f, false,
                         Mathf.Clamp(l_Cfg.HUDScale, 0.5f, 1.5f),
                         v => $"{Mathf.RoundToInt(v * 100f)}%",
                         ref m_HUDScaleLabel,
                         ref m_HUDScaleSlider,
                         _ => OnSettingChanged()
-                    ),
-                    MakeSliderRow(
-                        "HUD Opacity",
-                        0.0f, 1.0f, 0.05f, false,
-                        Mathf.Clamp01(l_Cfg.HUDOpacity),
-                        v => $"{Mathf.RoundToInt(v * 100f)}%",
-                        ref m_HUDOpacityLabel,
-                        ref m_HUDOpacitySlider,
-                        _ => OnSettingChanged()
                     )
                 )
                 .SetWidth(110f)
                 .SetPadding(1)
                 .SetSpacing(0.45f)
-                .SetBackground(true, new Color(0.08f, 0.11f, 0.19f, 0.65f), true),
+                .SetBackground(true, new Color(0.06f, 0.09f, 0.16f, 0.26f), true),
 
                 UIText.Make("")
                     .SetAlign(TextAlignmentOptions.Center)
@@ -233,7 +219,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             )
             .SetSpacing(0.55f)
             .SetPadding(1)
-            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
+            .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.22f), true)
             .BuildUI(transform);
 
             SMLoc.OnLanguageChanged += RefreshUI;
@@ -269,8 +255,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_LangEnBtn?.SetBackgroundColor(!l_IsRu ? s_ActiveBg : s_InactiveBg);
                 m_LangRuBtn?.SetBackgroundColor(l_IsRu ? s_ActiveBg : s_InactiveBg);
 
-                m_ShowInGameHUDLabel?.SetText(SMLoc.Pick("In-Game HUD", "HUD в игре"));
-                m_CompactHUDLabel?.SetText(SMLoc.Pick("Compact HUD", "Компакт. HUD"));
+                m_ShowInGameHUDLabel?.SetText(SMLoc.Pick("Rank HUD", "Ранг в игре"));
                 m_ShowAvatarsLabel?.SetText(SMLoc.Pick("3D Avatars", "3D-аватары"));
                 m_ShowNameTagsLabel?.SetText(SMLoc.Pick("NameTags", "Имена над гол."));
                 m_ShowPodiumsLabel?.SetText(SMLoc.Pick("3D Podiums", "3D-подиумы"));
@@ -286,8 +271,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 m_UseRealSabersLabel?.SetText(SMLoc.Pick("Real Sabers", "Реальные мечи"));
 
                 m_MaxPlayersLabel?.SetText(SMLoc.Pick("Max Players", "Макс. игроков"));
-                m_HUDScaleLabel?.SetText(SMLoc.Pick("HUD Scale", "Масштаб HUD"));
-                m_HUDOpacityLabel?.SetText(SMLoc.Pick("HUD Opacity", "Прозрачность"));
+                m_HUDScaleLabel?.SetText(SMLoc.Pick("Rank HUD Scale", "Масштаб ранга"));
                 m_FooterText?.SetText(SMLoc.Pick(
                     "HUD, Avatar & Spectator apply live. Max Players applies to new lobbies.",
                     "HUD, аватары и камера применяются сразу. Лимит игроков - для новых лобби."));
@@ -297,7 +281,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                 {
                     var l_Cfg = SMConfig.Instance;
                     m_ShowInGameHUDToggle.SetValue(l_Cfg.ShowInGameHUD, false);
-                    m_CompactHUDToggle?.SetValue(l_Cfg.CompactHUD, false);
                     m_ShowAvatarsToggle?.SetValue(l_Cfg.ShowAvatars, false);
                     m_ShowNameTagsToggle?.SetValue(l_Cfg.ShowNameTags, false);
                     m_ShowPodiumsToggle?.SetValue(l_Cfg.ShowPodiums, false);
@@ -314,7 +297,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
                     m_MaxPlayersSlider?.SetValue(Mathf.Clamp(l_Cfg.MaxPlayers, 2, 16), false);
                     m_HUDScaleSlider?.SetValue(Mathf.Clamp(l_Cfg.HUDScale, 0.5f, 1.5f), false);
-                    m_HUDOpacitySlider?.SetValue(Mathf.Clamp01(l_Cfg.HUDOpacity), false);
                 }
                 finally
                 {
@@ -330,7 +312,6 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             var l_Cfg = SMConfig.Instance;
             if (m_ShowInGameHUDToggle?.Element != null)         l_Cfg.ShowInGameHUD         = m_ShowInGameHUDToggle.Element.GetValue();
-            if (m_CompactHUDToggle?.Element != null)            l_Cfg.CompactHUD            = m_CompactHUDToggle.Element.GetValue();
             if (m_ShowAvatarsToggle?.Element != null)           l_Cfg.ShowAvatars           = m_ShowAvatarsToggle.Element.GetValue();
             if (m_ShowNameTagsToggle?.Element != null)          l_Cfg.ShowNameTags          = m_ShowNameTagsToggle.Element.GetValue();
             if (m_ShowPodiumsToggle?.Element != null)           l_Cfg.ShowPodiums           = m_ShowPodiumsToggle.Element.GetValue();
@@ -347,9 +328,9 @@ namespace ChatPlexMod_SteamMultiplayer.UI
 
             if (m_MaxPlayersSlider?.Element != null)            l_Cfg.MaxPlayers            = Mathf.Clamp(Mathf.RoundToInt(m_MaxPlayersSlider.Element.GetValue()), 2, 16);
             if (m_HUDScaleSlider?.Element != null)              l_Cfg.HUDScale              = Mathf.Clamp(m_HUDScaleSlider.Element.GetValue(), 0.5f, 1.5f);
-            if (m_HUDOpacitySlider?.Element != null)            l_Cfg.HUDOpacity            = Mathf.Clamp01(m_HUDOpacitySlider.Element.GetValue());
 
             l_Cfg.Save();
+            SteamMultiplayer.Instance?.LobbyManager?.SetAllowClientSongSelect(l_Cfg.AllowClientSongSelect);
             SteamMultiplayer.Instance?.ApplyHUDSettings();
             Patches.MainMenuIntegrationHelper.RefreshOnlineButtonLabel();
         }

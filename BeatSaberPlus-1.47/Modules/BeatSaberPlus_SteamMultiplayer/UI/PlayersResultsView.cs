@@ -20,11 +20,11 @@ namespace ChatPlexMod_SteamMultiplayer.UI
     {
         private const int MaxPlayerRows = 16;
 
-        private static readonly Color s_RowBg       = new Color(0.08f, 0.11f, 0.19f, 0.78f);
-        private static readonly Color s_ActiveTabBg = new Color(0.10f, 0.56f, 0.96f, 1.0f);
-        private static readonly Color s_HiddenBtnBg = new Color(0.60f, 0.35f, 0.12f, 0.95f);
-        private static readonly Color s_NormalBtnBg = new Color(0.16f, 0.19f, 0.26f, 0.92f);
-        private static readonly Color s_KickBtnBg   = new Color(0.55f, 0.14f, 0.16f, 0.95f);
+        private static readonly Color s_RowBg       = new Color(0.07f, 0.10f, 0.18f, 0.30f);
+        private static readonly Color s_ActiveTabBg = new Color(0.10f, 0.56f, 0.96f, 0.78f);
+        private static readonly Color s_HiddenBtnBg = new Color(0.60f, 0.35f, 0.12f, 0.72f);
+        private static readonly Color s_NormalBtnBg = new Color(0.14f, 0.18f, 0.26f, 0.52f);
+        private static readonly Color s_KickBtnBg   = new Color(0.55f, 0.14f, 0.16f, 0.68f);
 
         private static readonly Color s_EdgeReady   = new Color(0.18f, 0.88f, 0.48f, 1.0f);
         private static readonly Color s_EdgeWait    = new Color(0.96f, 0.68f, 0.18f, 1.0f);
@@ -136,7 +136,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
                     .SetPadding(1)
                 )
                 .SetWidth(92f)
-                .SetBackground(true, new Color(0.08f, 0.14f, 0.25f, 0.85f), true),
+                .SetBackground(true, new Color(0.07f, 0.13f, 0.24f, 0.38f), true),
 
                 UITemplates.ScrollableInfos(33f, l_PlayerItems.ToArray()),
 
@@ -172,7 +172,7 @@ namespace ChatPlexMod_SteamMultiplayer.UI
             )
             .SetSpacing(1.2f)
             .SetPadding(2)
-            .SetBackground(true, new Color(0.05f, 0.08f, 0.14f, 0.72f), true)
+            .SetBackground(true, new Color(0.04f, 0.07f, 0.13f, 0.22f), true)
             .BuildUI(transform);
 
             SMLoc.OnLanguageChanged += RefreshUI;

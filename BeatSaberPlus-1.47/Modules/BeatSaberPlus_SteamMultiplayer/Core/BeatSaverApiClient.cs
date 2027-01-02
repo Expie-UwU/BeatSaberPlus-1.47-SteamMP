@@ -61,6 +61,7 @@ namespace ChatPlexMod_SteamMultiplayer.Core
         private const string BeatSaverApiBase = "https://api.beatsaver.com";
 
         private static readonly HttpClient s_HttpClient = CreateClient();
+        private static string s_CustomLevelsPath;
 
         private static HttpClient CreateClient()
         {
@@ -68,9 +69,45 @@ namespace ChatPlexMod_SteamMultiplayer.Core
             {
                 Timeout = TimeSpan.FromSeconds(30)
             };
-            l_Client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "SteamMP_Multiplayer/1.6.0");
+            l_Client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", $"SteamMP_Multiplayer/{Network.SteamLobbyManager.LocalModVersion}");
             l_Client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
             return l_Client;
+        }
+
+        internal static void InitializeMainThreadPaths()
+        {
+            try
+            {
+                string l_DataPath = UnityEngine.Application.dataPath;
+                if (!string.IsNullOrEmpty(l_DataPath))
+                    s_CustomLevelsPath = Path.Combine(l_DataPath, "CustomLevels");
+            }
+            catch
+            {
+            }
+        }
+
+        internal static string ResolveCustomLevelsPath()
+        {
+            if (!string.IsNullOrEmpty(s_CustomLevelsPath))
+                return s_CustomLevelsPath;
+
+            if (MainThreadDispatcher.IsMainThread)
+            {
+                InitializeMainThreadPaths();
+                if (!string.IsNullOrEmpty(s_CustomLevelsPath))
+                    return s_CustomLevelsPath;
+            }
+
+            string l_BaseDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (!string.IsNullOrEmpty(l_BaseDir))
+            {
+                string l_DataDir = Path.Combine(l_BaseDir, "Beat Saber_Data");
+                if (Directory.Exists(l_DataDir))
+                    return Path.Combine(l_DataDir, "CustomLevels");
+            }
+
+            return null;
         }
 
         internal static void GetStringAsync(
@@ -149,12 +186,19 @@ namespace ChatPlexMod_SteamMultiplayer.Core
                 return;
             }
 
+            string l_CustomLevelsPath = ResolveCustomLevelsPath();
+            if (string.IsNullOrWhiteSpace(l_CustomLevelsPath))
+            {
+                Logger.Instance?.Warning("[BeatSaverApiClient.DownloadSong] CustomLevels path is not initialized.");
+                p_Callback?.Invoke(false, null);
+                return;
+            }
+
             _ = Task.Run(async () =>
             {
                 string l_TargetDir = null;
                 try
                 {
-                    string l_CustomLevelsPath = Path.Combine(UnityEngine.Application.dataPath, "CustomLevels");
                     if (!Directory.Exists(l_CustomLevelsPath))
                         Directory.CreateDirectory(l_CustomLevelsPath);
 
